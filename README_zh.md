@@ -4,7 +4,7 @@
 
 基于FreeSwitch和Spring Boot构建的企业级AI呼叫中心系统，支持多租户、多技能组、智能路由等完整呼叫中心功能。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/dongjb741280/ai-call-center)](https://github.com/dongjb741280/ai-call-center/releases)
 [![GitHub stars](https://img.shields.io/github/stars/dongjb741280/ai-call-center?style=social)](https://github.com/dongjb741280/ai-call-center)
 
@@ -434,7 +434,7 @@ A: 在 `voxai-common` 模块中添加新的实体和接口，在 `voxai-admin` �
 
 ## 许可证
 
-本项目采用 MIT 许可证，详情请参阅 [LICENSE](LICENSE) 文件。
+本项目采用 GNU 通用公共许可证第 3 版（GPL-3.0），详情请参阅 [LICENSE](LICENSE) 文件。
 
 ## 贡献指南
 
