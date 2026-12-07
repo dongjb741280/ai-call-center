@@ -179,10 +179,106 @@ Independent scheduler with cruise/predictive pacing, command acknowledgements, l
 
 - JDK 1.8+
 - Maven 3.6+
-- MySQL 5.7+ / PostgreSQL 10+ / Oracle 11g+ / SQL Server 2016+
+- MySQL 8.0+ (the supplied schema uses MySQL 8's `utf8mb4_0900_ai_ci` collation)
 - Redis 5.0+
 - FreeSwitch 1.10+
 - Docker & Docker Compose
+
+### Quick path: complete your first inbound and outbound calls
+
+> The repository does not currently provide an all-in-one Compose stack. A first deployment requires MySQL, Redis, Nacos, RabbitMQ, MinIO, and FreeSWITCH, plus the backend services and the separate [web frontend](https://github.com/dongjb741280/ai-call-center-web). Validate the system with two local SIP extensions before connecting a carrier. Calls to mobile/PSTN numbers require your own SIP trunk; this repository does not include telephone service.
+
+#### 1. Start dependencies and FreeSWITCH
+
+1. Start MySQL, Redis, Nacos, RabbitMQ, and MinIO.
+2. Start FreeSWITCH with `freeswitch/debian/docker-compose.yml`, `freeswitch/centos/docker-compose.yml`, or an existing FreeSWITCH 1.10+ installation.
+3. Expose SIP UDP `5060`, SIP over WebSocket `5066`, and ESL `8021`. If services run on different hosts, expose the configured RTP range as well.
+4. Enable `mod_event_socket` and `mod_xml_curl`, and point the directory lookup to:
+
+   ```text
+   http://<voxai-admin-host>:7100/voxai-admin/freeswitch/directory
+   ```
+
+See [SIP extension registration](docs/06-SIP分机注册流程.md) for the dynamic directory configuration and verification commands.
+
+#### 2. Initialize the database and environment
+
+```bash
+mysql -uroot -p -e 'CREATE DATABASE voxai CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;'
+mysql -uroot -p voxai < docs/sql/voxai.sql
+```
+
+MySQL is currently the only database with a ready-to-import schema in this repository. The code contains datasource examples for PostgreSQL, Oracle, and SQL Server, but those databases require separately maintained schema and seed scripts.
+
+Update `application-dev.properties` in both `voxai-admin` and `voxai-call`. Replace at least the database, Redis, RabbitMQ, and MinIO addresses and credentials. Nacos discovery is enabled by default; its address is configured in each module's `bootstrap.properties` and defaults to `localhost:8848`.
+
+The SQL dump includes demo data, but its server addresses are examples. After signing in, open **System Management → Module Stations** and update the enabled FreeSWITCH station:
+
+- `application_host` / `application_port`: ESL host and port, normally `<fs-host>:8021`;
+- `pwd`: the password from FreeSWITCH `event_socket.conf.xml`;
+- `ws_host` / `ws_port`: the browser-reachable SIP WebSocket endpoint, normally `<fs-host>:5066`.
+
+#### 3. Start the backend and frontend
+
+```bash
+# Backend
+mvn clean install -DskipTests
+java -jar voxai-admin/target/voxai-admin-1.0.1.jar
+java -jar voxai-call/target/voxai-call-1.0.1.jar
+
+# Start the frontend in another terminal
+git clone https://github.com/dongjb741280/ai-call-center-web.git ../ai-call-center-web
+cd ../ai-call-center-web
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000` and sign in with `admin / 12345678`. Verify these endpoints first:
+
+- Admin health: `http://localhost:7100/voxai-admin/index/health`
+- Call service health: `http://localhost:7200/voxai-call/index/health`
+- Frontend: `http://localhost:3000`
+
+#### 4. Prepare two test agents
+
+The demo database includes agents `agent1001` and `agent1002` with SIP extensions `1001` and `1002`. For a clean environment, create them in this order:
+
+1. **Service Configuration → SIP Extensions**: create two extensions and SIP passwords.
+2. **Service Configuration → Skill Groups**: create and enable one skill group.
+3. **Service Configuration → Agents**: create two agents, bind one extension to each, add both to the group, and make it their primary group.
+4. Open **Softphone**, sign in as the first agent, and set it to Ready. Register the second extension with Zoiper, Linphone, or another SIP client.
+5. Run `sofia status profile internal reg` in FreeSWITCH and confirm that both extensions are registered.
+
+See [Agent management](docs/07-坐席管理.md) and [Skill and group configuration](docs/08-技能与技能组配置.md) for field-level details. Demo agent passwords depend on the current seed data or a password reset; do not reuse demo credentials in production.
+
+#### 5. Complete the first outbound call
+
+Use a local extension first so carrier routing is not part of the test:
+
+1. Under **System Management → Gateway Management**, create a local-extension gateway with `profile=internal` and an empty `media_host`, then add it to an enabled gateway group.
+2. Under **System Management → Number Routes**, create exact prefix rules for `1001` and `1002`, set the number length to 4, and route both to that gateway group.
+3. Enter the other registered extension in the web softphone and click **Outbound Call**. The web agent leg answers automatically; answer the ringing SIP client manually.
+4. Confirm two-way audio and verify that the reports contain the call under one `callId`.
+
+An outbound call first originates the agent leg and then the customer leg, so both numbers need a matching prefix, gateway group, and gateway. When connecting a carrier trunk, replace the local gateway with the carrier SIP endpoint and configure number rewriting and caller ID as required. See the full [outbound flow](docs/02-业务流程.md#2-呼出流程坐席外呼).
+
+#### 6. Complete the first inbound call
+
+1. Under **Inbound Management → Route Codes**, create and enable a VDN and route its default schedule to the test skill group.
+2. Under **Inbound Management → Access Numbers**, bind a test number such as `9999` to that VDN.
+3. Dial `9999` from a SIP endpoint that is not bound to a platform agent, or from a test trunk. FreeSWITCH must park the call and emit `CHANNEL_PARK` before `voxai-call` can apply VDN routing.
+4. Keep the web agent online and Ready. Confirm ringing, answer the call, verify two-way audio, and check the inbound report.
+
+For carrier traffic, the access number must match the actual destination number delivered by the carrier to FreeSWITCH. An unmatched number is recorded as a failed call and disconnected. See the complete [inbound flow](docs/02-业务流程.md#1-呼入流程inbound与-vdn-路由) and [number configuration](docs/09-号码与号码池.md).
+
+#### Quick troubleshooting
+
+- Agent login fails: check `voxai-call`, Redis, Nacos, the agent status, and the password.
+- SIP registration fails: query the directory endpoint directly and inspect `sofia status profile internal reg`; see [SIP extension registration](docs/06-SIP分机注册流程.md).
+- Outbound call reports no route: both the agent extension and destination must match an enabled prefix, gateway group, and gateway.
+- Inbound call disconnects immediately: verify `CHANNEL_PARK` and confirm that the actual destination number is bound to an enabled VDN.
+- The call connects without audio: check RTP ports, firewall/NAT, browser microphone permission, and WebRTC ICE/DTLS state.
+- Calls work but recordings are missing: recording also requires the Nginx `7430` file service and MinIO; see [recording upload](docs/12-录音上传MinIO.md).
 
 ### Database Setup
 
@@ -227,13 +323,13 @@ mvn clean install -pl voxai-admin -DskipTests
 
 ```bash
 # voxai-admin (admin backend, port 7100)
-java -jar voxai-admin/target/voxai-admin-1.0.0.jar
+java -jar voxai-admin/target/voxai-admin-1.0.1.jar
 
 # voxai-call (call service, port 7200)
-java -jar voxai-call/target/voxai-call-1.0.0.jar
+java -jar voxai-call/target/voxai-call-1.0.1.jar
 
 # voxai-ivr (IVR engine, port 7300)
-java -jar voxai-ivr/target/voxai-ivr-1.0.0.jar
+java -jar voxai-ivr/target/voxai-ivr-1.0.1.jar
 ```
 
 #### 3. Build images with Jib (no Docker Daemon required)

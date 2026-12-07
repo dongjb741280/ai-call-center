@@ -172,10 +172,106 @@ ai-call-center/
 
 - JDK 1.8+
 - Maven 3.6+
-- MySQL 5.7+ / PostgreSQL 10+ / Oracle 11g+ / SQL Server 2016+
+- MySQL 8.0+（仓库提供的初始化脚本使用 MySQL 8 的 `utf8mb4_0900_ai_ci` 排序规则）
 - Redis 5.0+
 - FreeSwitch 1.10+
 - Docker & Docker Compose
+
+### 快捷使用：完成第一通呼入和呼出
+
+> 本项目目前没有覆盖所有依赖的一键 Docker Compose。首次部署需要准备 MySQL、Redis、Nacos、RabbitMQ、MinIO 和 FreeSWITCH，并分别启动后端与[前端项目](https://github.com/dongjb741280/ai-call-center-web)。建议先用两个本地 SIP 分机完成闭环，再接运营商线路。拨打手机或接听公网号码必须另行申请 SIP 中继；仓库本身不提供电话线路。
+
+#### 1. 启动基础服务和 FreeSWITCH
+
+1. 启动 MySQL、Redis、Nacos、RabbitMQ 和 MinIO。
+2. 使用 `freeswitch/debian/docker-compose.yml` 或 `freeswitch/centos/docker-compose.yml` 启动 FreeSWITCH，或者使用已有的 FreeSWITCH 1.10+。
+3. 确认 FreeSWITCH 已开放 SIP UDP `5060`、SIP over WebSocket `5066` 和 ESL `8021`。如果服务不在同一台主机，还需开放 RTP 端口范围。
+4. 启用 `mod_event_socket` 和 `mod_xml_curl`，将目录查询指向：
+
+   ```text
+   http://<voxai-admin-host>:7100/voxai-admin/freeswitch/directory
+   ```
+
+动态 SIP 目录的配置和验证方式见 [SIP 分机注册流程](docs/06-SIP分机注册流程.md)。
+
+#### 2. 初始化数据库并修改环境配置
+
+```bash
+mysql -uroot -p -e 'CREATE DATABASE voxai CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;'
+mysql -uroot -p voxai < docs/sql/voxai.sql
+```
+
+当前仓库只提供可直接导入的 MySQL 初始化脚本。代码中保留了 PostgreSQL、Oracle 和 SQL Server 的数据源配置示例，但使用这些数据库前需要自行准备对应的建表与初始化脚本。
+
+修改 `voxai-admin` 和 `voxai-call` 的 `application-dev.properties`，至少替换数据库、Redis、RabbitMQ 和 MinIO 地址与凭据。默认启用 Nacos 服务发现，地址在各模块的 `bootstrap.properties` 中，默认为 `localhost:8848`。
+
+初始化脚本包含演示数据，但其中的服务器地址仅是示例。登录后台后，在“系统管理 → 模块站点”中把启用的 FreeSWITCH 站点改成当前环境：
+
+- `application_host` / `application_port`：ESL 地址和端口，通常为 `<fs-host>:8021`；
+- `pwd`：FreeSWITCH `event_socket.conf.xml` 中的密码；
+- `ws_host` / `ws_port`：浏览器可访问的 SIP WebSocket 地址，通常为 `<fs-host>:5066`。
+
+#### 3. 构建并启动后端和前端
+
+```bash
+# 后端
+mvn clean install -DskipTests
+java -jar voxai-admin/target/voxai-admin-1.0.1.jar
+java -jar voxai-call/target/voxai-call-1.0.1.jar
+
+# 另一个终端启动前端
+git clone https://github.com/dongjb741280/ai-call-center-web.git ../ai-call-center-web
+cd ../ai-call-center-web
+npm install
+npm run dev
+```
+
+打开 `http://localhost:3000`，使用 `admin / 12345678` 登录。先确认以下地址可访问：
+
+- 管理服务健康检查：`http://localhost:7100/voxai-admin/index/health`
+- 呼叫服务健康检查：`http://localhost:7200/voxai-call/index/health`
+- 前端：`http://localhost:3000`
+
+#### 4. 准备两个测试坐席
+
+演示库已包含 `agent1001`、`agent1002` 以及 SIP 分机 `1001`、`1002`。新环境也可以在后台按以下顺序创建：
+
+1. “服务配置 → SIP 分机”：创建两个分机及 SIP 密码。
+2. “服务配置 → 技能组”：创建并启用一个技能组。
+3. “服务配置 → 坐席管理”：创建两个坐席，分别绑定分机，并加入同一个技能组；将该组设为主技能组。
+4. 打开“软电话”，用第一个坐席登录并切换为空闲；用 Zoiper、Linphone 等软电话注册第二个分机。
+5. 在 FreeSWITCH 执行 `sofia status profile internal reg`，确认两个分机均已注册。
+
+坐席、分机和技能组的详细字段见[坐席管理](docs/07-坐席管理.md)和[技能与技能组配置](docs/08-技能与技能组配置.md)。演示坐席密码以当前初始化数据或后台重置结果为准，不要在生产环境沿用演示密码。
+
+#### 5. 完成第一通呼出
+
+首次验证建议呼叫本地分机，排除运营商线路因素：
+
+1. 在“系统管理 → 网关管理”创建本地分机出口：`profile=internal`，`media_host` 留空，并加入一个启用的网关组。
+2. 在“系统管理 → 号码路由”分别为 `1001`、`1002` 创建精确字冠规则，号码长度设为 4，并指向该网关组。
+3. 在网页软电话中输入另一个已注册分机并点击“外呼”。网页坐席腿会自动应答，另一个软电话响铃后手动接听。
+4. 确认双方可通话，并在“统计报表”中查到同一个 `callId` 的话单。
+
+呼出实际会先呼叫坐席腿，再呼叫客户腿，因此两段号码都必须命中字冠和可用网关。接入运营商 SIP 中继后，将媒体网关改为线路商提供的 SIP 地址，并按线路要求配置号码改写和显号。完整选路过程见[呼出流程](docs/02-业务流程.md#2-呼出流程坐席外呼)。
+
+#### 6. 完成第一通呼入
+
+1. 在“呼入管理 → 路由子码”创建并启用一个 VDN，把默认路由设置为上一步的技能组。
+2. 在“呼入管理 → 接入号码”把测试号码（例如 `9999`）绑定到该 VDN。
+3. 从未绑定平台坐席的 SIP 终端或测试中继拨打 `9999`。FreeSWITCH 必须让该呼叫进入 `park()` 并产生 `CHANNEL_PARK`，`voxai-call` 才会按 VDN 处理。
+4. 保持网页坐席在线且为空闲，确认坐席振铃；接听后检查双向音频和呼入话单。
+
+公网呼入时，“接入号码”必须填写运营商送到 FreeSWITCH 的真实被叫号码。若号码未匹配 VDN，平台会记录失败并挂机。VDN、ACD 和拨号计划的完整链路见[呼入流程](docs/02-业务流程.md#1-呼入流程inbound与-vdn-路由)和[号码与号码池](docs/09-号码与号码池.md)。
+
+#### 快速排错
+
+- 坐席无法登录：检查 `voxai-call`、Redis、Nacos，以及坐席状态和密码。
+- SIP 注册失败：直接调用目录接口并检查 `sofia status profile internal reg`，详见 [SIP 分机注册流程](docs/06-SIP分机注册流程.md)。
+- 外呼提示无路由：坐席分机和被叫号码都必须匹配启用的字冠、网关组和媒体网关。
+- 呼入后立即挂机：检查 FreeSWITCH 是否产生 `CHANNEL_PARK`，以及实际被叫号码是否绑定到启用的 VDN。
+- 已接通但无声：检查 RTP 端口、防火墙、NAT、浏览器麦克风权限及 WebRTC ICE/DTLS 状态。
+- 通话成功但没有录音：录音还依赖 Nginx `7430` 文件服务和 MinIO，见[录音上传 MinIO](docs/12-录音上传MinIO.md)。
 
 ### 数据库配置
 
@@ -220,13 +316,13 @@ mvn clean install -pl voxai-admin -DskipTests
 
 ```bash
 # voxai-admin（管理后台，端口 7100）
-java -jar voxai-admin/target/voxai-admin-1.0.0.jar
+java -jar voxai-admin/target/voxai-admin-1.0.1.jar
 
 # voxai-call（呼叫服务，端口 7200）
-java -jar voxai-call/target/voxai-call-1.0.0.jar
+java -jar voxai-call/target/voxai-call-1.0.1.jar
 
 # voxai-ivr（IVR 引擎，端口 7300）
-java -jar voxai-ivr/target/voxai-ivr-1.0.0.jar
+java -jar voxai-ivr/target/voxai-ivr-1.0.1.jar
 ```
 
 #### 3. Jib 构建镜像（无需 Docker Daemon）
