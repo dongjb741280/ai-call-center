@@ -19,6 +19,7 @@ public class CdrNotifyDispatcher {
     @Autowired private CdrNotifyMapper notifications;
     @Autowired private RestTemplate restTemplate;
     @Value("${cdr.notify.maxAttempts:10}") private int maxAttempts;
+    @Value("${cdr.notify.callbackSecret:}") private String callbackSecret;
 
     @Scheduled(fixedDelayString = "${cdr.notify.pollMillis:5000}")
     public void dispatch() {
@@ -33,6 +34,7 @@ public class CdrNotifyDispatcher {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 headers.set("X-CDR-Id", String.valueOf(notify.getCallId()));
+                if (callbackSecret != null && !callbackSecret.isEmpty()) headers.set("X-CRM-Callback-Secret", callbackSecret);
                 ResponseEntity<String> response = restTemplate.postForEntity(notify.getCdrNotifyUrl(),
                         new HttpEntity<>(notify.getContent(), headers), String.class);
                 if (!response.getStatusCode().is2xxSuccessful()) {
