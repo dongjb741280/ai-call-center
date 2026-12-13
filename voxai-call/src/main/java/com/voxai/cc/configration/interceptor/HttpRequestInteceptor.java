@@ -47,6 +47,9 @@ public class HttpRequestInteceptor implements HandlerInterceptor {
         String path = request.getServletPath();
         String method = request.getMethod();
         logger.info("request path:{}, method:{}", path, method);
+        if ("OPTIONS".equalsIgnoreCase(method)) {
+            return true;
+        }
         String adminToken = request.getHeader("adminToken");
         String token = request.getHeader("token");
 
