@@ -29,6 +29,11 @@ public class WebConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/cti/**")
                 .allowCredentials(true)
+                // The admin UI is commonly served from either localhost or
+                // 127.0.0.1 during local development. Keep the explicit list
+                // because credentials cannot be combined with '*'.
+                .allowedOrigins("http://localhost", "http://127.0.0.1",
+                        "http://localhost:80", "http://127.0.0.1:80")
                 .allowedMethods("GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS")
                 .maxAge(3600);
     }
