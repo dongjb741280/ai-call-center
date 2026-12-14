@@ -75,14 +75,18 @@ public class AgentCallController extends BaseController {
         // 从缓存获取实时callId，认证主体可能已过期
         AgentInfo cached = cacheService.getAgentInfo(agentInfo.getAgentKey());
         Long callId = cached != null ? cached.getCallId() : agentInfo.getCallId();
-        CallInfo callInfo = cacheService.getCallInfo(callId);
-        if (callId == null || callInfo == null) {
+        if (callId == null) {
             throw new BusinessException(ErrorCode.CALL_NOT_EXIST);
         }
-        callCdrService.hangupCall(callInfo, cached != null ? cached.getDeviceId() : agentInfo.getDeviceId());
+        CallInfo callInfo = cacheService.getCallInfo(callId);
+        String deviceId = cached != null ? cached.getDeviceId() : agentInfo.getDeviceId();
+        if (callInfo == null || deviceId == null) {
+            throw new BusinessException(ErrorCode.CALL_NOT_EXIST);
+        }
+        callCdrService.hangupCall(callInfo, deviceId);
+        logger.info("agent:{} hangupCall callId:{} deviceId:{}", agentInfo.getAgentKey(), callId, deviceId);
         agentInfo.setCallId(null);
         agentInfo.setDeviceId(null);
-        logger.info("agent:{} hangupCall callId:{}  deviceId:{}", agentInfo.getAgentKey(), callId, agentInfo.getDeviceId());
         return new CommonResponse();
     }
 
