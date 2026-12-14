@@ -33,7 +33,8 @@ public class WebConfig implements WebMvcConfigurer {
                 // 127.0.0.1 during local development. Keep the explicit list
                 // because credentials cannot be combined with '*'.
                 .allowedOrigins("http://localhost", "http://127.0.0.1",
-                        "http://localhost:80", "http://127.0.0.1:80")
+                        "http://localhost:80", "http://127.0.0.1:80",
+                        "http://localhost:3000", "http://127.0.0.1:3000")
                 .allowedMethods("GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS")
                 .maxAge(3600);
     }
