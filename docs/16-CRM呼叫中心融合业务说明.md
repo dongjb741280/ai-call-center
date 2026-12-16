@@ -122,8 +122,57 @@ CRM 服务支持以下环境变量（应用 YAML 中存在开发默认值）：
 
 - 来电按号码自动匹配客户并弹出 CRM 详情；
 - 无 CRM 上下文的呼入话单自动关联 CRM 对象；
-- CRM 的完整通话工作台（待办、跟进计划、通话备注、结果标签/销售阶段自动推进）；
-- 录音转写、质检、摘要、情绪分析以及 CRM 跟进内容自动生成；
-- 多坐席/按 CRM 用户映射坐席、跨设备持续登录和正式生产凭证治理。
+- CRM 的完整通话工作台（通话备注、结果标签/销售阶段自动推进）；
+- AI 质检、情绪分析以及 CRM 跟进内容自动生成；
+- 跨设备持续登录和正式生产凭证治理。
 
 上述能力需由业务明确匹配优先级、权限、审计和数据保留要求后规划，避免将号码碰撞或错误归属记录写入客户档案。
+
+## 11. 高级能力（2026-12-16）
+
+### 11.1 CRM 批量外呼
+
+CRM 客户列表支持勾选客户并创建批量回访。CRM 后端逐条校验业务读取权限和可拨号码，按 CRM 负责人分组，在呼叫中心创建外呼任务、分批导入名单并发出启动命令。名单的 `customData` 携带 `crmBizType`、`crmBizId`、`crmContactId`、`crmOwnerUserId`、`crmUserId` 和 `crmTenantId`；呼叫中心将其写入 `followData`，识别为 CRM 任务后使用 CRM 专用 CDR 回调地址。
+
+负责人到呼叫中心坐席的映射由 `CRM_CALL_BATCH_OWNER_AGENT_MAP` 配置，格式为 JSON，例如 `{"1001":21,"1002":22}`，键是 CRM 用户 ID，值是呼叫中心 `cc_agent.id`。已映射负责人创建坐席目标任务；未映射负责人进入 `CRM_CALL_BATCH_FALLBACK_GROUP_ID` 指定的技能组。
+
+批量外呼复用 `voxai-dialer` 的名单租约、并发、重拨、任务命令和结果回写机制。部署时必须启用 dialer，并准备呼叫中心数据源、有效号码字段、号码池和转接目标。CRM 侧必填配置：
+
+- `CRM_CALL_BATCH_SOURCE_ID`：已启用且绑定号码字段的数据源 ID；
+- `CRM_CALL_BATCH_FALLBACK_GROUP_ID`：负责人未映射时的兜底技能组 ID；
+- `CRM_CALL_BATCH_NUMBER_POOL_ID`：启用的外显号码池 ID；
+- `CRM_CALL_BATCH_DISPLAY_NUMBER`：可选固定外显号码，设置时必须属于号码池；
+- `CRM_CALL_BATCH_OWNER_AGENT_MAP`：CRM 负责人到呼叫中心坐席 ID 的 JSON 映射；
+- `CRM_CALL_ADMIN_USERNAME` / `CRM_CALL_ADMIN_PASSWORD`：CRM 调用呼叫中心任务管理 API 的企业管理员凭据。
+
+### 11.2 自动分配回访
+
+CDR 写入 `crm_call_record` 时自动创建待回访状态。优先使用拨号上下文中的 `crmOwnerUserId` 作为 `follow_up_user_id`；旧客户端或缺失负责人时回退到发起拨号的 `crmUserId`。CRM 提供当前用户待回访查询和 `processing/completed/failed` 状态更新接口，通话记录页面可以直接更新状态。
+
+数据库升级前执行 CRM 后端仓库中的 `sql/mysql/migration_20261216_crm_call_advanced.sql`。该迁移增加回访负责人/状态、转写状态/文本和摘要状态/文本字段及待回访索引。
+
+### 11.3 AI 转写与摘要
+
+CRM 通过可配置 HTTP 适配器调用录音分析服务。用户在有录音的话单上点击“生成”，CRM 先取得 5 分钟有效的录音预签名 URL，再调用 `CRM_CALL_AI_ANALYSIS_URL`：
+
+```json
+{
+  "callId": "5144048647797230",
+  "recordingUrl": "https://minio.example/presigned...",
+  "language": "zh-CN",
+  "summary": true
+}
+```
+
+分析服务响应可直接返回字段，或包在 `data` 中：
+
+```json
+{
+  "data": {
+    "transcript": "坐席：您好……\n客户：……",
+    "summary": "客户确认下周回访，关注价格和交付周期。"
+  }
+}
+```
+
+如配置 `CRM_CALL_AI_API_KEY`，CRM 使用 Bearer Token 调用。处理状态保存为 `pending/processing/completed/failed`，失败后可从页面重新生成。未配置分析地址时，正常通话、话单和录音播放不受影响，生成操作会明确提示缺少配置。

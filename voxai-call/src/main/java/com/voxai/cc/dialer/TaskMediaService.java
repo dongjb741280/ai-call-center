@@ -35,6 +35,8 @@ public class TaskMediaService {
     private final TaskAfterService after;
     @org.springframework.beans.factory.annotation.Value("${cdr.notify.version:1}")
     private int notifyVersion = 1;
+    @org.springframework.beans.factory.annotation.Value("${crm.cdr.callbackUrl:http://127.0.0.1:48080/admin-api/crm/call/cdr-callback}")
+    private String crmCdrCallbackUrl;
     public TaskMediaService(TaskDialerStore store, TaskDialerMapper dialer, CacheService cache, FsListen fs,
             GroupHandler groups, AgentMapper agents, IvrWorkflowMapper ivrs, TaskSourceMapper sources,
             CdrPersistenceService cdr, SnowflakeIdWorker ids, DialerControlProperties properties, TaskAfterService after) {
@@ -128,8 +130,10 @@ public class TaskMediaService {
         if ("group".equals(reserved.task.getTransferType())) { call.setGroupId(reserved.task.getTransferId()); }
         CompanyInfo owner=cache.getCompany(company);
         check(owner!=null,"Company unavailable");
-        call.setHiddenCustomer(Integer.valueOf(1).equals(owner.getHiddenCustomer())?1:0); call.setCdrNotifyUrl(owner.getNotifyUrl());
+        call.setHiddenCustomer(Integer.valueOf(1).equals(owner.getHiddenCustomer())?1:0);
         if (reserved.contact.getCustomData()!=null) { call.setFollowData(JSON.parseObject(reserved.contact.getCustomData())); }
+        boolean crmCall = call.getFollowData() != null && call.getFollowData().containsKey("crmBizType");
+        call.setCdrNotifyUrl(crmCall ? crmCdrCallbackUrl : owner.getNotifyUrl());
         DeviceInfo customer=new DeviceInfo(); customer.setCallId(call.getCallId()); customer.setDeviceId(reserved.attempt.getAttemptId());
         customer.setDeviceType(2); customer.setCdrType(2); customer.setCallTime(call.getCallTime());
         customer.setCaller(reserved.display); customer.setDisplay(reserved.display); customer.setCalled(reserved.contact.getPhone());
