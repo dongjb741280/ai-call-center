@@ -123,9 +123,10 @@ public class FsHangupCompleteHandler extends BaseEventHandler<FsHangupCompleteEv
      * @param callInfo
      */
     private void hangup(CallInfo callInfo) {
-        CompanyInfo companyInfo = cacheService.getCompany(callInfo.getCompanyId());
+        // Use the callback URL captured when the call was created. Re-reading the
+        // company URL here loses CRM-specific callback routing (and can be blank).
         com.voxai.cc.cdr.CdrCompletion completion = com.voxai.cc.cdr.CdrAssembler.complete(callInfo,
-                companyInfo == null ? null : companyInfo.getNotifyUrl());
+                callInfo.getCdrNotifyUrl());
         // The complete snapshot is persisted or broker-confirmed before Redis is removed.
         callCdrService.completeCall(completion);
 

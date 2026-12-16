@@ -42,6 +42,7 @@ class CallCdrMakeCallTest {
         ReflectionTestUtils.setField(service, "fsListen", fs);
         ReflectionTestUtils.setField(service, "agentService", mock(AgentService.class));
         ReflectionTestUtils.setField(service, "snowflakeIdWorker", new SnowflakeIdWorker(0, 0));
+        ReflectionTestUtils.setField(service, "crmCdrCallbackUrl", "http://127.0.0.1:48080/admin-api/crm/call/cdr-callback");
         agent = new AgentInfo();
         agent.setAgentKey("agent1001");
         agent.setAgentId("1001");
@@ -81,6 +82,18 @@ class CallCdrMakeCallTest {
         assertEquals("OUT_CALL", response.getString("type"));
         assertEquals(AgentState.OUT_CALL, agent.getAgentState());
         verify(fs).makeCall(eq(gateway), eq("1001"), eq("1001"), anyLong(), anyString(), isNull(), isNull());
+    }
+
+    @Test void crmOutboundUsesCrmCdrCallbackEvenWhenCompanyHasNoNotifyUrl() {
+        RouteGetway gateway = new RouteGetway();
+        when(cache.getRouteGetway(1L, "1001")).thenReturn(gateway);
+        request.setFollowData(java.util.Collections.singletonMap("crmBizType", 2));
+
+        assertEquals(0, service.makeCall(request, agent));
+
+        ArgumentCaptor<CallInfo> call = ArgumentCaptor.forClass(CallInfo.class);
+        verify(cache).addCallInfo(call.capture());
+        assertEquals("http://127.0.0.1:48080/admin-api/crm/call/cdr-callback", call.getValue().getCdrNotifyUrl());
     }
 
     @Test void outboundPublishesCallOwnershipBeforeAnyMediaEventOrWebsocketSideEffect() {

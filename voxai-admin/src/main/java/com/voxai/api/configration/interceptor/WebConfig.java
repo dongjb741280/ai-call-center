@@ -34,7 +34,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/call/**")
                 .addPathPatterns("/config/**")
                 .addPathPatterns("/admin/**")
-                .excludePathPatterns("/index/*", "/**/*.js", "/**/*.css", "/**/*.png");
+                .excludePathPatterns("/index/*", "/config/crmCallRecording/**", "/**/*.js", "/**/*.css", "/**/*.png");
     }
 
 

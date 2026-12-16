@@ -46,6 +46,8 @@ public class CallCdrServiceImpl extends BaseServiceImpl<CallLog> implements Call
     @Autowired private CdrPersistenceService cdrPersistence;
     @Autowired private CdrPublisher cdrPublisher;
     @Value("${cdr.notify.version:1}") private int notifyVersion;
+    @Value("${crm.cdr.callbackUrl:http://127.0.0.1:48080/admin-api/crm/call/cdr-callback}")
+    private String crmCdrCallbackUrl;
 
     @Autowired
     private CallLogMapper callLogMapper;
@@ -280,7 +282,9 @@ public class CallCdrServiceImpl extends BaseServiceImpl<CallLog> implements Call
         //设置推送地址
         CompanyInfo companyInfo = cacheService.getCompany(agentInfo.getCompanyId());
         callInfo.setHiddenCustomer(companyInfo.getHiddenCustomer());
-        callInfo.setCdrNotifyUrl(companyInfo.getNotifyUrl());
+        Map<String, Object> followData = makeCallVo.getFollowData();
+        boolean crmCall = followData != null && followData.containsKey("crmBizType");
+        callInfo.setCdrNotifyUrl(crmCall ? crmCdrCallbackUrl : companyInfo.getNotifyUrl());
 
         RouteGetway routeGetway = cacheService.getRouteGetway(callInfo.getCompanyId(), caller);
         if (routeGetway == null) {
