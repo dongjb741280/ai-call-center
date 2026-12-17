@@ -58,6 +58,18 @@ flowchart LR
     ADMIN --> DB
     ADMIN --> N[Nacos]
     CALL --> N
+    subgraph CRM["External CRM"]
+        CRM_WEB["base-web<br/>CRM UI and embedded softphone"]
+        CRM_API["base_server<br/>CRM API"]
+        CRM_WEB -- "Business API / call setup" --> CRM_API
+    end
+    CRM_WEB <-- "CTI WebSocket" --> CALL
+    CRM_WEB <-- "SIP over WebSocket / WebRTC audio" --> FS
+    CRM_API -- "Agent login" --> CALL
+    CRM_API -- "Batch tasks / recording URLs" --> ADMIN
+    CALL -- "CDR callback with CRM context" --> CRM_API
+    DIALER["voxai-dialer<br/>Batch scheduler"] -- "Task polling / results" --> ADMIN
+    DIALER -- "Capacity / originate requests" --> CALL
 ```
 
 The recording file service (Nginx) serves FreeSWITCH local recording files over HTTP on port `7430`. FreeSWITCH handles call media and generates recordings; after hangup, `voxai-call` downloads the files from Nginx and uploads them to MinIO. See [Recording Upload Flow](docs/12-录音上传MinIO.md).

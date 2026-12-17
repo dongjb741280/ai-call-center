@@ -56,6 +56,18 @@ flowchart LR
     ADMIN --> DB
     ADMIN --> N[Nacos]
     CALL --> N
+    subgraph CRM["外部 CRM"]
+        CRM_WEB["base-web<br/>CRM 页面与内嵌软电话"]
+        CRM_API["base_server<br/>CRM 后端 API"]
+        CRM_WEB -- "业务 API / 拨号准备" --> CRM_API
+    end
+    CRM_WEB <-- "CTI WebSocket" --> CALL
+    CRM_WEB <-- "SIP over WebSocket / WebRTC 音频" --> FS
+    CRM_API -- "坐席登录" --> CALL
+    CRM_API -- "批量任务 / 录音地址" --> ADMIN
+    CALL -- "携带 CRM 业务上下文的话单回调" --> CRM_API
+    DIALER["voxai-dialer<br/>批量外呼调度"] -- "任务轮询 / 结果回传" --> ADMIN
+    DIALER -- "容量查询 / 发起呼叫" --> CALL
 ```
 
 录音文件服务（Nginx）在 `7430` 端口通过 HTTP 提供 FreeSWITCH 本地录音文件。FreeSWITCH 负责通话媒体处理并生成录音；挂机后，`voxai-call` 从 Nginx 拉取文件，再上传至 MinIO。详见[录音上传流程](docs/12-录音上传MinIO.md)。
