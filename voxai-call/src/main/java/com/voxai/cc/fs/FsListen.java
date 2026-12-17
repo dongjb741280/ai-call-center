@@ -556,7 +556,7 @@ public class FsListen {
             String called, Long callId, String uuid, int timeout, int maxCallSeconds) {
         Map<String,String> variables = new HashMap<>();
         variables.put("hangup_after_bridge", "true");
-        variables.put("execute_on_answer", "sched_hangup +" + maxCallSeconds + " NORMAL_CLEARING");
+        variables.put("execute_on_answer", "'sched_hangup +" + maxCallSeconds + " NORMAL_CLEARING'");
         return originate(media, route, display, called, callId, uuid, timeout, timeout, false, variables);
     }
 

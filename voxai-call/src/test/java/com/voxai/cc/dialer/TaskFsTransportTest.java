@@ -26,7 +26,7 @@ class TaskFsTransportTest {
         fs.originateTask("fs:8021",route,"10086","13800000000",1234567890123456789L,"attempt-uuid",30,3600);
         ArgumentCaptor<String> args=ArgumentCaptor.forClass(String.class); verify(client).sendBackgroundApiCommand(eq("originate"),args.capture());
         String command=args.getValue(); assertTrue(command.contains("origination_uuid=attempt-uuid")); assertTrue(command.contains("callId=1234567890123456789"));
-        assertTrue(command.contains("originate_timeout=30")); assertTrue(command.contains("execute_on_answer=sched_hangup +3600 NORMAL_CLEARING"));
+        assertTrue(command.contains("originate_timeout=30")); assertTrue(command.contains("execute_on_answer='sched_hangup +3600 NORMAL_CLEARING'"));
         assertTrue(command.contains("sofia/external/13800000000@sip.example.invalid:5060")); assertTrue(command.endsWith("&park()"));
     }
     @Test void disconnectedOrUncertainMediaNeverCountsAsAnAbsentChannel() {
