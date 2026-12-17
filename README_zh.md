@@ -170,6 +170,9 @@ ai-call-center/
 
 CRM 以客户、联系人和线索为业务入口，结合呼叫中心的软电话、通话控制、话单和录音能力，支持从电话沟通到后续回访的业务流程。
 
+- CRM 后端项目 — [base_server](https://github.com/dongjb741280/base_server)
+- CRM 前端项目 — [base-web](https://github.com/dongjb741280/base-web)
+
 | 主要功能 | 业务说明 |
 | --- | --- |
 | 业务记录一键外呼 | 在客户、联系人或线索详情中发起电话，自动读取手机或固定电话；客户详情支持选择所属联系人号码。 |

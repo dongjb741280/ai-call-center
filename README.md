@@ -177,6 +177,9 @@ Independent scheduler with cruise/predictive pacing, command acknowledgements, l
 
 CRM uses customer, contact, and lead records as entry points for calling. Integrated softphone, call control, call records, and recordings support telephone conversations and subsequent follow-up.
 
+- CRM backend repository — [base_server](https://github.com/dongjb741280/base_server)
+- CRM frontend repository — [base-web](https://github.com/dongjb741280/base-web)
+
 | Main feature | Business functionality |
 | --- | --- |
 | Click-to-call from business records | Start calls from customer, contact, or lead details using the record's mobile or landline number. Customer details also support selecting a related contact's number. |
