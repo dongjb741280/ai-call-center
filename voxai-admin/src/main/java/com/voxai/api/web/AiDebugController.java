@@ -14,6 +14,7 @@ import java.util.Map;
 @RequestMapping("admin/engine/debug")
 public class AiDebugController extends BaseController {
     private final RestTemplate client;
+    private final RestTemplate statusClient;
     private final String endpoint;
     private final String token;
 
@@ -21,21 +22,55 @@ public class AiDebugController extends BaseController {
                              @Value("${intellicall.token:}") String token) {
         this.endpoint = endpoint;
         this.token = token;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(2000);
-        factory.setReadTimeout(180000);
-        client = new RestTemplate(factory);
+        client = buildClient(180000);
+        statusClient = buildClient(3000);
     }
 
-    @PostMapping("/{operation:asr|tts|chat}")
-    public CommonResponse<Map> debug(@PathVariable("operation") String operation,
-                                     @RequestBody Map<String, String> input) {
+    private static RestTemplate buildClient(int timeout) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(timeout);
+        return new RestTemplate(factory);
+    }
+
+    private CommonResponse<Map> checkAccess() {
         if (!Long.valueOf(1L).equals(adminAccountInfo().getCompanyId())) {
             return new CommonResponse<>(403, "仅平台管理员可调试", null);
         }
         if (token.trim().isEmpty()) {
             return new CommonResponse<>(503, "未配置 IntelliCall-Pro 服务令牌", null);
         }
+        return null;
+    }
+
+    @GetMapping("/capabilities")
+    public CommonResponse<Map> capabilities() {
+        CommonResponse<Map> error = checkAccess();
+        if (error != null) return error;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        try {
+            Map body = statusClient.exchange(endpoint + "/v1/capabilities", HttpMethod.GET,
+                    new HttpEntity<Void>(headers), Map.class).getBody();
+            if (body == null || !Integer.valueOf(1).equals(body.get("version"))
+                    || !(body.get("models") instanceof Map)) {
+                return new CommonResponse<>(502, "引擎协议不兼容", null);
+            }
+            return new CommonResponse<>(body);
+        } catch (HttpClientErrorException.Unauthorized e) {
+            return new CommonResponse<>(401, "引擎认证失败", null);
+        } catch (HttpClientErrorException.NotFound e) {
+            return new CommonResponse<>(404, "当前引擎版本不支持状态查询", null);
+        } catch (RestClientException e) {
+            return new CommonResponse<>(503, "引擎未响应，请检查服务地址和运行状态", null);
+        }
+    }
+
+    @PostMapping("/{operation:asr|tts|chat}")
+    public CommonResponse<Map> debug(@PathVariable("operation") String operation,
+                                     @RequestBody Map<String, String> input) {
+        CommonResponse<Map> error = checkAccess();
+        if (error != null) return error;
         boolean audio = "asr".equals(operation);
         String field = audio ? "audio" : "text";
         String value = input.get(field);

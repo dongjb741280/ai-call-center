@@ -36,4 +36,28 @@ class AiDebugControllerTest {
         assertEquals("ok", response.getData().get("text"));
         server.verify();
     }
+
+    @Test
+    void statusHandlesOfflineAndInvalidCredentials() {
+        AdminUser user = new AdminUser();
+        AiDebugController controller = new AiDebugController("http://engine", "test") {
+            @Override public AdminUser adminAccountInfo() { return user; }
+        };
+        user.setCompanyId(2L);
+        assertEquals(403, controller.capabilities().getCode());
+        user.setCompanyId(1L);
+        MockRestServiceServer server = MockRestServiceServer.bindTo(
+                (RestTemplate) ReflectionTestUtils.getField(controller, "statusClient")).build();
+        String url = "http://engine/v1/capabilities";
+        server.expect(requestTo(url)).andRespond(request -> { throw new java.io.IOException(); });
+        server.expect(requestTo(url)).andRespond(withStatus(org.springframework.http.HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo(url)).andRespond(withSuccess("{}", APPLICATION_JSON));
+        server.expect(requestTo(url)).andExpect(header("Authorization", "Bearer test"))
+                .andRespond(withSuccess("{\"version\":1,\"models\":{}}", APPLICATION_JSON));
+        assertEquals(503, controller.capabilities().getCode());
+        assertEquals(401, controller.capabilities().getCode());
+        assertEquals(502, controller.capabilities().getCode());
+        assertEquals(0, controller.capabilities().getCode());
+        server.verify();
+    }
 }

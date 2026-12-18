@@ -15,3 +15,7 @@
 WAV 使用 16 kHz 单声道 16 位 PCM。每种能力每进程同时执行一个请求。默认使用引擎现有模型配置，语音服务可配置 INTELLICALL_ASR_URLS 和 INTELLICALL_TTS_URLS，文本对话使用 INTELLICALL_LLM_MODEL 和 Anthropic 服务配置。调试内容可能发送至配置的外部模型服务，仅使用测试数据。
 
 本机 macOS 的 SciPy 1.15.3 加载 _spropack 失败时，可用已验证的隔离依赖启动，执行 `uv run --locked --with scipy==1.13.1 --with numpy==1.26.4 python -m intellicall.debug_api`。本地 CPU 模型首次加载可能超过一分钟，平台读取超时设为 180 秒，部署时需同步检查反向代理超时。
+
+### 查询模型配置与忙闲状态
+
+调试窗口打开、点击刷新状态或单次调试结束时，平台通过 GET /voxai-admin/admin/engine/debug/capabilities 请求引擎 GET /v1/capabilities。接口沿用调试权限及 Bearer 认证，返回协议版本和 chat、tts、asr 的名称及忙闲状态。远程语音副本只显示接入方式，隐藏后端地址。空闲表示当前进程没有执行该类调试请求，模型可用性仍需通过实际调试确认。
