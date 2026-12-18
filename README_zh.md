@@ -200,6 +200,18 @@ CRM 以客户、联系人和线索为业务入口，结合呼叫中心的软电�
 
 接口、部署参数和业务流程见 [CRM 与呼叫中心融合业务说明](docs/16-CRM呼叫中心融合业务说明.md)。
 
+## IntelliCall-Pro AI 引擎融合方案（规划中）
+
+计划将 IntelliCall-Pro 部署为独立的 AI 服务。运营人员在呼叫平台配置模型、音色、提示词、开场白和兜底技能组，通过 `voxai-admin` 发布机器人版本。每通电话使用接入时的版本，后续发布只影响新会话。
+
+首期从呼入场景接入。以客户按键选择智能客服为例：
+
+1. `voxai-call` 根据按键路由创建 AI 会话，控制 FreeSWITCH 通过 `mod_earshot` 与 IntelliCall-Pro 建立双向 WebSocket 音频连接。
+2. IntelliCall-Pro 使用 FunASR 识别语音（ASR），通过 LangGraph 调用大语言模型（LLM）生成回复，再由 CosyVoice 合成语音（TTS）回放给客户。
+3. 客户要求人工服务时，IntelliCall-Pro 发出转接请求。`voxai-call` 停止 AI 音频，将客户送入既有 ACD 技能组队列。引擎不可用时，平台按配置转人工或进入 IVR。
+
+[完整融合方案](docs/IntelliCall-Pro-integration.md) 包含服务接口、配置发布、异常处理及分阶段验收标准。
+
 ## 快速开始
 
 ### 环境要求

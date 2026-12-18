@@ -207,6 +207,18 @@ The integration requires the CRM frontend and backend, the call center, and Free
 
 For interfaces, deployment settings, and business workflows, see the [CRM and Call Center Integration Guide (Chinese)](docs/16-CRM呼叫中心融合业务说明.md).
 
+## IntelliCall-Pro AI integration (planned)
+
+IntelliCall-Pro will run as an independent AI service. Operators will configure models, voices, prompts, greetings and fallback queues in the call center and publish bot versions through `voxai-admin`. Each call will keep the version it started with.
+
+The first phase covers inbound calls. When a caller selects the AI assistant from the phone menu, the proposed flow is:
+
+1. `voxai-call` creates a session and instructs FreeSWITCH to open a two-way audio WebSocket to IntelliCall-Pro using `mod_earshot`.
+2. IntelliCall-Pro transcribes speech with FunASR (ASR), uses LangGraph to request a reply from a large language model (LLM) and returns speech synthesized by CosyVoice (TTS).
+3. When the caller asks for an agent, IntelliCall-Pro requests a handoff. `voxai-call` stops AI audio and routes the caller to the existing ACD skill group queue. If the engine is unavailable, the platform follows the configured agent or IVR fallback.
+
+The [integration plan (Chinese)](docs/IntelliCall-Pro-integration.md) covers service APIs, configuration releases, failure handling and acceptance criteria.
+
 ## Getting Started
 
 ### Requirements
