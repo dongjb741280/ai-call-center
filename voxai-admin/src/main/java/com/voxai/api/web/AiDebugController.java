@@ -18,6 +18,9 @@ public class AiDebugController extends BaseController {
     private final String endpoint;
     private final String token;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate drafts;
+
     public AiDebugController(@Value("${intellicall.url:http://127.0.0.1:8088}") String endpoint,
                              @Value("${intellicall.token:}") String token) {
         this.endpoint = endpoint;
@@ -80,7 +83,17 @@ public class AiDebugController extends BaseController {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        HttpEntity<?> request = new HttpEntity<>(Collections.singletonMap(field, value), headers);
+        Map<String, String> payload = new java.util.HashMap<>();
+        payload.put(field, value);
+        if ("chat".equals(operation) && input.containsKey("draftId")) {
+            java.util.List<String> prompts = drafts.queryForList(
+                    "SELECT prompt FROM cc_ai_bot_draft WHERE company_id=? AND id=? AND revision=?",
+                    String.class, adminAccountInfo().getCompanyId(), input.get("draftId"),
+                    input.get("revision"));
+            if (prompts.size() != 1) return new CommonResponse<>(409, "请重新加载草稿", null);
+            payload.put("prompt", prompts.get(0));
+        }
+        HttpEntity<?> request = new HttpEntity<>(payload, headers);
         try {
             return new CommonResponse<>(client.postForObject(endpoint + "/v1/" + operation, request, Map.class));
         } catch (HttpClientErrorException e) {
