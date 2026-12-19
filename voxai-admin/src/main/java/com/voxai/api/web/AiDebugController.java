@@ -86,10 +86,18 @@ public class AiDebugController extends BaseController {
         Map<String, String> payload = new java.util.HashMap<>();
         payload.put(field, value);
         if ("chat".equals(operation) && input.containsKey("draftId")) {
-            java.util.List<String> prompts = drafts.queryForList(
-                    "SELECT prompt FROM cc_ai_bot_draft WHERE company_id=? AND id=? AND revision=?",
-                    String.class, adminAccountInfo().getCompanyId(), input.get("draftId"),
-                    input.get("revision"));
+            boolean released = input.containsKey("releaseNo");
+            int version;
+            try {
+                version = Integer.parseInt(input.get(released ? "releaseNo" : "revision"));
+            } catch (NumberFormatException e) {
+                return new CommonResponse<>(400, "无效版本号", null);
+            }
+            String sql = released
+                    ? "SELECT prompt FROM cc_ai_bot_release WHERE company_id=? AND bot_id=? AND release_no=?"
+                    : "SELECT prompt FROM cc_ai_bot_draft WHERE company_id=? AND id=? AND revision=?";
+            java.util.List<String> prompts = drafts.queryForList(sql, String.class,
+                    adminAccountInfo().getCompanyId(), input.get("draftId"), version);
             if (prompts.size() != 1) return new CommonResponse<>(409, "请重新加载草稿", null);
             payload.put("prompt", prompts.get(0));
         }
