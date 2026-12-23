@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import com.voxai.cc.command.base.BaseHandler;
 
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * @author dongjb
@@ -18,6 +19,9 @@ import java.time.Instant;
  */
 @Component
 public class VdnHandler extends BaseHandler {
+
+    @Autowired
+    private AiSessionHandler aiSessionHandler;
 
     // 路由跳数上限，防止 VDN 间成环（如放音后转路由字码自指/互指）导致无限循环
     private static final int MAX_ROUTING_HOPS = 20;
@@ -139,6 +143,11 @@ public class VdnHandler extends BaseHandler {
                  * 转外呼
                  */
                 transferCallHandler.hanlder(callInfo, vdnSchedulePo.getRouteValue(), deviceId);
+                return;
+
+            case 6:
+                aiSessionHandler.start(callInfo, deviceInfo, vdnSchedulePo.getRouteValue(),
+                        String.valueOf(vdnSchedulePo.getPlayValue()));
                 return;
             default:
                 logger.warn("vdnCode not match callId:{} , case:{}", callInfo.getCallId(), vdnSchedulePo.getRouteType());

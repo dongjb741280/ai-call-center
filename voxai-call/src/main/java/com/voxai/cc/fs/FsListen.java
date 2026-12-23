@@ -801,6 +801,10 @@ public class FsListen {
         fsClient.get(media).sendBackgroundApiCommand(cmd, args);
     }
 
+    public EslMessage sendApiCommand(String media, String cmd, String args) {
+        return fsClient.get(media).sendApiCommand(cmd, args);
+    }
+
 
     /**
      * 应答

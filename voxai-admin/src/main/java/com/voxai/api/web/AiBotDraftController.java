@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -43,6 +44,17 @@ public class AiBotDraftController extends BaseController {
                     d.releaseNo = rs.getInt("release_no");
                     return d;
                 }, company));
+    }
+
+    @GetMapping("/published")
+    public CommonResponse<List<Map<String, Object>>> published() {
+        Long company = adminAccountInfo().getCompanyId();
+        if (!Long.valueOf(1L).equals(company)) return new CommonResponse<>(403, "无机器人路由读取权限", null);
+        return new CommonResponse<>(db.queryForList(
+                "SELECT d.id AS botId,r.name,r.release_no AS releaseNo " +
+                "FROM cc_ai_bot_draft d JOIN cc_ai_bot_release r " +
+                "ON r.company_id=d.company_id AND r.bot_id=d.id " +
+                "WHERE d.company_id=? ORDER BY r.name,r.release_no DESC", company));
     }
 
     private boolean valid(String value, int max) {

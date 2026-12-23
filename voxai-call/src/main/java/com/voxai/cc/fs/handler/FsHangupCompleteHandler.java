@@ -33,6 +33,9 @@ import java.util.Date;
 public class FsHangupCompleteHandler extends BaseEventHandler<FsHangupCompleteEvent> {
 
     @Autowired
+    private com.voxai.cc.command.AiSessionHandler aiSessionHandler;
+
+    @Autowired
     private RestTemplate restTemplate;
 
     @Autowired
@@ -123,6 +126,7 @@ public class FsHangupCompleteHandler extends BaseEventHandler<FsHangupCompleteEv
      * @param callInfo
      */
     private void hangup(CallInfo callInfo) {
+        if (aiSessionHandler != null) aiSessionHandler.closeSession(callInfo);
         // Use the callback URL captured when the call was created. Re-reading the
         // company URL here loses CRM-specific callback routing (and can be blank).
         com.voxai.cc.cdr.CdrCompletion completion = com.voxai.cc.cdr.CdrAssembler.complete(callInfo,

@@ -39,6 +39,7 @@ class AiBotReleaseTest {
         assertEquals(3, api.history(id).getData().size());
         assertEquals("第一版", api.history(id).getData().get(0).prompt);
         assertEquals("第二版", api.list().getData().get(0).prompt);
+        assertEquals(3, api.published().getData().size());
         db.update("DELETE FROM cc_ai_bot_release WHERE release_no=1");
         assertThrows(IllegalStateException.class, () -> tx.execute(t -> api.publish(id, 2, 3, 1)));
         assertEquals(3, api.list().getData().get(0).releaseNo);
