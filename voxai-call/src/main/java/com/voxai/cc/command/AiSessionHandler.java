@@ -168,7 +168,8 @@ public class AiSessionHandler {
         try {
             long groupId = Long.parseLong(groupValue);
             GroupInfo group = cacheService.getGroupInfo(groupId);
-            if (group != null && Objects.equals(group.getCompanyId(), call.getCompanyId())) {
+            if (group != null && Integer.valueOf(1).equals(group.getStatus())
+                    && call.getCompanyId() != null && call.getCompanyId().equals(group.getCompanyId())) {
                 call.setGroupId(group.getId());
                 cacheService.addCallInfo(call);
                 groupHandler.hander(call, group, device.getDeviceId());
@@ -195,10 +196,18 @@ public class AiSessionHandler {
         }
         if (call == null || !sessionId.equals(String.valueOf(call.getProcessData().get(SESSION_KEY)))) return;
         String kind = (String) type;
-        if ("transfer.requested".equals(kind) || "session.failed".equals(kind)
+        Object data = event.get("data");
+        boolean mediaTimeout = "session.closed".equals(kind) && data instanceof Map
+                && "media_timeout".equals(((Map<?, ?>) data).get("reason"));
+        if (mediaTimeout || "transfer.requested".equals(kind) || "session.failed".equals(kind)
                 || "media.disconnected".equals(kind)) {
             DeviceInfo device = call.getDeviceInfoMap().get(String.valueOf(call.getProcessData().get(DEVICE_KEY)));
-            if (device == null) return;
+            if (device == null || device.getEndTime() != null || call.getEndTime() != null) return;
+            if (mediaTimeout) {
+                // The engine has already removed this session. Avoid a nested DELETE callback.
+                redisTemplate.delete(SESSION_CALL_PREFIX + sessionId);
+                call.getProcessData().remove(SESSION_KEY);
+            }
             try {
                 fsListen.sendApiCommand(call.getMediaHost(), "earshot", device.getDeviceId() + " stop");
             } catch (Exception e) {
@@ -207,7 +216,7 @@ public class AiSessionHandler {
             fallback(call, device, String.valueOf(call.getProcessData().get(FALLBACK_KEY)));
         } else if ("end.requested".equals(kind)) {
             DeviceInfo device = call.getDeviceInfoMap().get(String.valueOf(call.getProcessData().get(DEVICE_KEY)));
-            if (device != null) fsListen.hangupCall(call.getMediaHost(), call.getCallId(), device.getDeviceId());
+            if (device != null && device.getEndTime() == null && call.getEndTime() == null) fsListen.hangupCall(call.getMediaHost(), call.getCallId(), device.getDeviceId());
         } else if ("session.closed".equals(kind)) {
             redisTemplate.delete(SESSION_CALL_PREFIX + sessionId);
             call.getProcessData().remove(SESSION_KEY);

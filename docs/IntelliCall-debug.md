@@ -24,7 +24,7 @@ WAV 使用 16 kHz 单声道 16 位 PCM。每种能力每进程同时执行一个
 
 新库按顺序执行 [草稿表](sql/ai_bot_draft.sql) 和 [版本表与发布编号](sql/ai_bot_release.sql)。已建草稿表的环境只执行第二份一次，升级后端前先迁移。旧草稿默认未发布。
 
-平台企业管理员在「AI 引擎 → 机器人草稿」保存后点击发布。发布仅在平台保存名称、提示词、开场白快照。选择历史版本可预览、试聊或回滚。回滚追加一条发布记录，不改草稿。试聊使用所选版本提示词及引擎当前模型，尚未接入电话路由。
+平台企业管理员在「AI 引擎 → 机器人草稿」保存后点击发布。发布仅在平台保存名称、提示词、开场白快照。选择历史版本可预览、试聊或回滚。回滚追加一条发布记录，不改草稿。试聊使用所选版本提示词及引擎当前模型，呼入路由需单独绑定发布版本。
 
 ### 呼入路由接入
 
@@ -32,9 +32,9 @@ WAV 使用 16 kHz 单声道 16 位 PCM。每种能力每进程同时执行一个
 
 在 voxai-call 环境安全配置 `intellicall.apiUrl`、`intellicall.token`、`intellicall.eventToken`、`intellicall.media.allowedHosts`、`intellicall.media.allowInsecure`。令牌不得提交到仓库。生产仅允许 WSS，允许主机列表只填媒体代理主机名。开发环境直连 ws 时，仅对本机 127.0.0.1 / localhost 开启 allowInsecure。
 
-IntelliCall-Pro 配置 `INTELLICALL_TOKEN`、`INTELLICALL_MEDIA_BASE=wss://媒体代理主机`、`INTELLICALL_EVENT_URL=http://voxai-call:服务端口/internal/ai/events` 和独立的 `INTELLICALL_EVENT_TOKEN`。WSS 由 HTTPS 反向代理终止，代理必须支持 WebSocket Upgrade，并把根路径下的 `/m/{ticket}` 转发到引擎 8088。媒体地址主机必须与 voxai-call 白名单完全一致。
+IntelliCall-Pro 配置 `INTELLICALL_TOKEN`、`INTELLICALL_MEDIA_BASE=wss://媒体代理主机`、`INTELLICALL_EVENT_URL=http://voxai-call:服务端口/voxai-call/internal/ai/events` 和独立的 `INTELLICALL_EVENT_TOKEN`。WSS 由 HTTPS 反向代理终止，代理必须支持 WebSocket Upgrade，并把根路径下的 `/m/{ticket}` 转发到引擎 8088。媒体地址主机必须与 voxai-call 白名单完全一致。
 
-接入后 FreeSWITCH 客户腿启动 `mod_earshot`，模型运行和音频播放由 IntelliCall-Pro 处理。转人工时先断开媒体，voxai-call 再进入配置技能组。媒体失效、会话异常或引擎不可用均走同一技能组兜底。客户挂机触发引擎会话清理。
+接入后 FreeSWITCH 客户腿启动 `mod_earshot`，模型运行和音频播放由 IntelliCall-Pro 处理。转人工时先断开媒体，voxai-call 再进入配置技能组。媒体失效、会话异常或引擎不可用均走同一技能组兜底。创建会话后 15 秒内媒体未接入时，引擎回调 `session.closed` 并注明 `media_timeout`，平台停止媒体流并转人工。若兜底组已停用、缺失或属于其他企业，平台挂断该通话。客户正常挂机只清理会话。
 
 Python 回调暂时失败时，IntelliCall-Pro 会对转人工、结束、会话故障和关闭事件使用原 eventId 重试，平台按 eventId 幂等。该发件箱当前是进程内存，重启后不能保证补发。
 
