@@ -20,11 +20,7 @@ Official site: <https://dongjb741280.github.io/ai-call-center/>
 
 This is an AI call center solution built on a microservices architecture, integrating FreeSwitch as the call engine and providing complete call management, agent management, intelligent routing, monitoring and statistics. It supports multi-company and multi-skill-group management, with enterprise-grade high-concurrency and high-availability characteristics.
 
-> This project is primarily intended for large-scale human inbound and outbound calling scenarios, or as the foundation for AI-powered unattended calling.
->
-> For a pure AI call center (unattended-first), please refer to:
->
-> <https://github.com/dongjb741280/IntelliCall-Pro>
+> Inbound calls can go to agents or an [IntelliCall-Pro](https://github.com/dongjb741280/IntelliCall-Pro) bot. Verify agent routing first, then follow step 7 to enable AI. See the [operator guide (Chinese)](docs/17-AI引擎与机器人接听.md).
 
 ## Screenshots
 
@@ -52,6 +48,10 @@ flowchart LR
     CALL -- HTTP --> IVR[voxai-ivr<br/>IVR Engine :7300]
     IVR -- callback --> CALL
     ADMIN[voxai-admin<br/>Admin API :7100] -- config --> CALL
+    ADMIN -- "Diagnostics and bot previews" --> AI["IntelliCall-Pro :8088<br/>ASR / LLM / TTS"]
+    CALL -- "Create and close sessions" --> AI
+    AI -- "Transfer, end and failure events" --> CALL
+    FS <-- "mod_earshot audio / WSS" --> AI
     CALL --> R[(Redis)]
     CALL --> DB[(MySQL)]
     CALL -- Upload recordings --> M[(MinIO)]
@@ -150,10 +150,10 @@ Independent scheduler with cruise/predictive pacing, command acknowledgements, l
 - **Call hold**: hold / unhold
 - **Mute control**: agent mute / unmute
 
-### 2. Inbound Routing (VDN / IVR)
+### 2. Inbound Routing (VDN / IVR / AI)
 
 - **VDN identification**: service number matches `cc_vdn_phone` → `cc_vdn_code`, selects the active route by `cc_vdn_schedule` (weekday/date/time range)
-- **Route types** (`cc_vdn_config.route_type`): skill group / playback / IVR / agent / outbound
+- **Route types** (`cc_vdn_config.route_type`): skill group / playback / IVR / agent / outbound / AI bot (6)
 - **Digit navigation**: collect digits with `play_and_get_digits` after playback, match against `cc_vdn_dtmf` to route to skill group/IVR/route code/agent extension/hangup
 - **IVR engine**: `voxai-ivr` parses the `cc_ivr_workflow` definition, executes play/input/transfer, then hands back
 
@@ -207,17 +207,26 @@ The integration requires the CRM frontend and backend, the call center, and Free
 
 For interfaces, deployment settings, and business workflows, see the [CRM and Call Center Integration Guide (Chinese)](docs/16-CRM呼叫中心融合业务说明.md).
 
-## IntelliCall-Pro AI integration (planned)
+## IntelliCall-Pro inbound AI calls
 
-IntelliCall-Pro will run as an independent AI service. Operators will configure models, voices, prompts, greetings and fallback queues in the call center and publish bot versions through `voxai-admin`. Each call will keep the version it started with.
+Platform administrators manage the bot name, greeting and system prompt in **AI Engine**. After publishing, select a specific version and fallback skill group on the active route schedule. **Publishing or rolling back a version leaves existing routes unchanged.** The separate IntelliCall-Pro service manages models, voices and provider credentials.
 
-The first phase covers inbound calls. When a caller selects the AI assistant from the phone menu, the proposed flow is:
+```mermaid
+flowchart TD
+    A["Incoming call matches a VDN schedule"] --> B{"Route type"}
+    B -- "Other" --> C["Follow the existing route"]
+    B -- "6 AI bot" --> D["Load the release and create a session"]
+    D -- "Creation failed" --> F{"Enabled fallback group in caller's company?"}
+    D -- "Created" --> E{"Media connected within 15 seconds?"}
+    E -- "Failure or timeout event" --> F
+    E -- "Yes" --> G["Play greeting, then run ASR, LLM and TTS per turn"]
+    G -- "Handoff request or failure event" --> F
+    F -- "Yes" --> H["Route to the group through ACD"]
+    F -- "No" --> I["Hang up"]
+    G -- "Caller hangs up or engine requests end" --> J["End call and clean up session"]
+```
 
-1. `voxai-call` creates a session and instructs FreeSWITCH to open a two-way audio WebSocket to IntelliCall-Pro using `mod_earshot`.
-2. IntelliCall-Pro transcribes speech with FunASR (ASR), uses LangGraph to request a reply from a large language model (LLM) and returns speech synthesized by CosyVoice (TTS).
-3. When the caller asks for an agent, IntelliCall-Pro requests a handoff. `voxai-call` stops AI audio and routes the caller to the existing ACD skill group queue. If the engine is unavailable, the platform follows the configured agent or IVR fallback.
-
-The [integration plan (Chinese)](docs/IntelliCall-Pro-integration.md) covers service APIs, configuration releases, failure handling and acceptance criteria.
+AI routing applies to inbound VDN schedules. Digit navigation and outbound tasks keep their existing routes. See the [operator guide](docs/17-AI引擎与机器人接听.md), [setup guide](docs/IntelliCall-debug.md) and [integration plan](docs/IntelliCall-Pro-integration.md) in Chinese.
 
 ## Getting Started
 
@@ -252,6 +261,13 @@ See [SIP extension registration](docs/06-SIP分机注册流程.md) for the dynam
 ```bash
 mysql -uroot -p -e 'CREATE DATABASE voxai CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;'
 mysql -uroot -p voxai < docs/sql/voxai.sql
+```
+
+For AI bots, run these scripts in order on a fresh database. Run only the second script if the draft table already exists without release support. Skip both if releases are already installed.
+
+```bash
+mysql -uroot -p voxai < docs/sql/ai_bot_draft.sql
+mysql -uroot -p voxai < docs/sql/ai_bot_release.sql
 ```
 
 MySQL is currently the only database with a ready-to-import schema in this repository. The code contains datasource examples for PostgreSQL, Oracle, and SQL Server, but those databases require separately maintained schema and seed scripts.
@@ -316,6 +332,35 @@ An outbound call first originates the agent leg and then the customer leg, so bo
 4. Keep the web agent online and Ready. Confirm ringing, answer the call, verify two-way audio, and check the inbound report.
 
 For carrier traffic, the access number must match the actual destination number delivered by the carrier to FreeSWITCH. An unmatched number is recorded as a failed call and disconnected. See the complete [inbound flow](docs/02-业务流程.md#1-呼入流程inbound与-vdn-路由) and [number configuration](docs/09-号码与号码池.md).
+
+#### 7. Optional: answer the first call with an AI bot
+
+Keep the working agent group from step 6. Apply the AI scripts in step 2 and load `mod_earshot` in FreeSWITCH. This example uses Python 3.10 and uv with all services on one host.
+
+**Configure the services.** Inject two distinct random secrets through your deployment configuration. A authenticates engine requests and B authenticates callbacks. Keep both out of source control.
+
+| Service | Local configuration |
+| --- | --- |
+| IntelliCall-Pro | A for `INTELLICALL_TOKEN`, B for `INTELLICALL_EVENT_TOKEN`, `INTELLICALL_MEDIA_BASE=ws://127.0.0.1:8088`, `INTELLICALL_EVENT_URL=http://127.0.0.1:7200/voxai-call/internal/ai/events` |
+| voxai-admin | A for `intellicall.token`, `intellicall.url=http://127.0.0.1:8088` |
+| voxai-call | A for `intellicall.token`, B for `intellicall.eventToken`, `intellicall.apiUrl=http://127.0.0.1:8088`, `intellicall.media.allowedHosts=127.0.0.1`, `intellicall.media.allowInsecure=true` |
+
+Use plain WS only on loopback. In production use WSS, allowlist the media host and disable `allowInsecure`. Restart both Java services after configuration changes. Prepare ASR, TTS and the LLM per the engine instructions. For OpenAI-compatible chat, set `INTELLICALL_LLM_PROVIDER=openai`, `INTELLICALL_LLM_MODEL`, `INTELLICALL_GPT_BASE` (HTTPS) and `INTELLICALL_GPT_KEY` on the engine.
+
+**Start the engine** from the call center repository root. Skip cloning if the adjacent checkout already exists.
+
+```bash
+git clone https://github.com/dongjb741280/IntelliCall-Pro.git ../IntelliCall-Pro
+cd ../IntelliCall-Pro/services/orchestrator
+uv run --locked python -m intellicall.debug_api
+```
+
+**Publish and test.**
+
+1. Run `curl -i http://127.0.0.1:8088/readyz` in another terminal. Wait for HTTP 200. If 503 persists, check speech model warmup, the media address, callback URL and callback token.
+2. As a platform administrator (company ID 1), open **AI Engine → IntelliCall-Pro Diagnostics** and test chat, recognition and synthesis. In **Bot Drafts**, enter a name, greeting and system prompt. Save, preview and publish the saved draft.
+3. Edit the active schedule for the test VDN from step 6 under **Route Codes**. Choose **AI bot**, select the published version and set the AI fallback group to the test skill group. Save the row.
+4. Set a test agent to Ready and dial `9999` again as in step 6. Check the greeting and replies, then say “转人工” (transfer to an agent). Verify two-way audio after pickup. If callbacks keep failing, restore the skill group route for subsequent calls.
 
 #### Quick troubleshooting
 
@@ -411,6 +456,7 @@ docker run -d --name voxai-admin --network host \
 
 - **voxai-admin**: admin backend service (port 7100)
 - **voxai-call**: call control service (port 7200)
+- **IntelliCall-Pro** (optional) serves diagnostics, bot sessions and media on port `8088` by default.
 - **voxai-ivr**: IVR engine service (port 7300)
 - **Recording file service (Nginx)**: HTTP port 7430, used by `voxai-call` to retrieve FreeSWITCH local recordings
 - **freeswitch**: call engine (port 5060)

@@ -18,11 +18,7 @@
 
 这是一个采用微服务架构的AI呼叫中心解决方案，集成了FreeSwitch作为呼叫引擎，提供完整的呼叫管理、坐席管理、智能路由、监控统计等功能。系统支持多企业、多技能组管理，具备高并发、高可用的企业级特性。
 
-> 本项目主要适用于巨量人工的呼入，呼出场景。或者作为AI智能无人呼叫的底座。
->
-> 纯粹的AI呼叫中心(无人优先)，请参照项目
->
-> <https://github.com/dongjb741280/IntelliCall-Pro>
+> 呼入可由人工坐席或 [IntelliCall-Pro](https://github.com/dongjb741280/IntelliCall-Pro) 机器人接听。先按快速开始完成普通呼入，再按第 7 步接入 AI。详见[机器人接听与验收](docs/17-AI引擎与机器人接听.md)。
 
 ## 产品截图
 
@@ -50,6 +46,10 @@ flowchart LR
     CALL -- HTTP --> IVR[voxai-ivr<br/>IVR 引擎 :7300]
     IVR -- 回控 --> CALL
     ADMIN[voxai-admin<br/>管理 API :7100] -- 配置 --> CALL
+    ADMIN -- "单项调试与试聊" --> AI["IntelliCall-Pro :8088<br/>ASR / LLM / TTS"]
+    CALL -- "创建与关闭会话" --> AI
+    AI -- "转人工、结束与故障回调" --> CALL
+    FS <-- "mod_earshot 双向音频 / WSS" --> AI
     CALL --> R[(Redis)]
     CALL --> DB[(MySQL)]
     CALL -- 上传录音 --> M[(MinIO)]
@@ -143,10 +143,10 @@ ai-call-center/
 - **呼叫保持**: 保持/取消保持
 - **静音控制**: 坐席静音/取消静音
 
-### 2. 呼入路由（VDN / IVR）
+### 2. 呼入路由（VDN / IVR / AI）
 
 - **VDN 识别**: 特服号匹配 `cc_vdn_phone` → `cc_vdn_code`，按 `cc_vdn_schedule` 日程（星期/日期/时间段）选生效路由
-- **路由类型**（`cc_vdn_config.route_type`）: 技能组 / 放音 / IVR / 坐席 / 外呼
+- **路由类型**（`cc_vdn_config.route_type`）: 技能组 / 放音 / IVR / 坐席 / 外呼 / AI 机器人（6）
 - **按键导航**: 放音后 `play_and_get_digits` 收键，按 `cc_vdn_dtmf` 按键匹配转技能组/IVR/路由字码/坐席分机/挂机
 - **IVR 引擎**: `voxai-ivr` 解析 `cc_ivr_workflow` 流程定义，按 play/input/transfer 执行后回控
 
@@ -200,17 +200,26 @@ CRM 以客户、联系人和线索为业务入口，结合呼叫中心的软电�
 
 接口、部署参数和业务流程见 [CRM 与呼叫中心融合业务说明](docs/16-CRM呼叫中心融合业务说明.md)。
 
-## IntelliCall-Pro AI 引擎融合方案（规划中）
+## IntelliCall-Pro AI 机器人接听
 
-计划将 IntelliCall-Pro 部署为独立的 AI 服务。运营人员在呼叫平台配置模型、音色、提示词、开场白和兜底技能组，通过 `voxai-admin` 发布机器人版本。每通电话使用接入时的版本，后续发布只影响新会话。
+平台企业管理员在「AI 引擎」维护名称、开场白和系统提示词。发布后，在「路由子码」的生效日程中选择具体版本和兜底技能组。**发布或回滚不会自动切换已绑定的路由。** 模型、音色和服务凭据由独立部署的 IntelliCall-Pro 管理。
 
-首期从呼入场景接入。以客户按键选择智能客服为例：
+```mermaid
+flowchart TD
+    A["来电命中 VDN 日程"] --> B{"路由类型"}
+    B -- "其他类型" --> C["按原有路由处理"]
+    B -- "6 AI 机器人" --> D["读取发布版本并创建会话"]
+    D -- "创建失败" --> F{"本企业兜底组已启用？"}
+    D -- "创建成功" --> E{"15 秒内接入媒体？"}
+    E -- "失败或收到超时回调" --> F
+    E -- "是" --> G["播放开场白，逐轮识别、对话、合成语音"]
+    G -- "转人工请求或故障回调" --> F
+    F -- "是" --> H["进入技能组，按 ACD 规则分配"]
+    F -- "否" --> I["挂机"]
+    G -- "客户挂机或请求结束" --> J["结束通话并清理会话"]
+```
 
-1. `voxai-call` 根据按键路由创建 AI 会话，控制 FreeSWITCH 通过 `mod_earshot` 与 IntelliCall-Pro 建立双向 WebSocket 音频连接。
-2. IntelliCall-Pro 使用 FunASR 识别语音（ASR），通过 LangGraph 调用大语言模型（LLM）生成回复，再由 CosyVoice 合成语音（TTS）回放给客户。
-3. 客户要求人工服务时，IntelliCall-Pro 发出转接请求。`voxai-call` 停止 AI 音频，将客户送入既有 ACD 技能组队列。引擎不可用时，平台按配置转人工或进入 IVR。
-
-[完整融合方案](docs/IntelliCall-Pro-integration.md) 包含服务接口、配置发布、异常处理及分阶段验收标准。
+当前支持 VDN 子码日程呼入。按键导航和外呼任务沿用原有路由。参阅[业务操作与验收](docs/17-AI引擎与机器人接听.md)、[部署与调试](docs/IntelliCall-debug.md)和[后续融合方案](docs/IntelliCall-Pro-integration.md)。
 
 ## 快速开始
 
@@ -245,6 +254,13 @@ CRM 以客户、联系人和线索为业务入口，结合呼叫中心的软电�
 ```bash
 mysql -uroot -p -e 'CREATE DATABASE voxai CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;'
 mysql -uroot -p voxai < docs/sql/voxai.sql
+```
+
+仅启用 AI 机器人时，在新库按顺序执行以下脚本。已有草稿表但尚未升级的库只执行第二条。已完成发布表迁移的库跳过两条。
+
+```bash
+mysql -uroot -p voxai < docs/sql/ai_bot_draft.sql
+mysql -uroot -p voxai < docs/sql/ai_bot_release.sql
 ```
 
 当前仓库只提供可直接导入的 MySQL 初始化脚本。代码中保留了 PostgreSQL、Oracle 和 SQL Server 的数据源配置示例，但使用这些数据库前需要自行准备对应的建表与初始化脚本。
@@ -309,6 +325,35 @@ npm run dev
 4. 保持网页坐席在线且为空闲，确认坐席振铃；接听后检查双向音频和呼入话单。
 
 公网呼入时，“接入号码”必须填写运营商送到 FreeSWITCH 的真实被叫号码。若号码未匹配 VDN，平台会记录失败并挂机。VDN、ACD 和拨号计划的完整链路见[呼入流程](docs/02-业务流程.md#1-呼入流程inbound与-vdn-路由)和[号码与号码池](docs/09-号码与号码池.md)。
+
+#### 7. 可选：让机器人接听第一通电话
+
+先完成第 6 步，保留可用的人工技能组。确认已执行第 2 步的 AI 脚本，FreeSWITCH 已加载 `mod_earshot`。以下示例假设所有服务运行在同一台主机，使用 Python 3.10 和 uv。
+
+**配置服务。** 使用安全配置注入两枚不同的随机令牌。下表中的 A 用于调用引擎，B 仅用于回调。不要把实际密钥写入仓库。
+
+| 服务 | 本机配置 |
+| --- | --- |
+| IntelliCall-Pro | `INTELLICALL_TOKEN` 用 A，`INTELLICALL_EVENT_TOKEN` 用 B，`INTELLICALL_MEDIA_BASE=ws://127.0.0.1:8088`，`INTELLICALL_EVENT_URL=http://127.0.0.1:7200/voxai-call/internal/ai/events` |
+| voxai-admin | `intellicall.token` 用 A，`intellicall.url=http://127.0.0.1:8088` |
+| voxai-call | `intellicall.token` 用 A，`intellicall.eventToken` 用 B，`intellicall.apiUrl=http://127.0.0.1:8088`，`intellicall.media.allowedHosts=127.0.0.1`，`intellicall.media.allowInsecure=true` |
+
+明文 WS 仅限本机测试。生产使用 WSS，配置媒体主机白名单并关闭 `allowInsecure`。修改配置后重启两个 Java 服务。按引擎说明准备 ASR/TTS 和大模型。使用 OpenAI 兼容服务时，在引擎设置 `INTELLICALL_LLM_PROVIDER=openai`、`INTELLICALL_LLM_MODEL`、`INTELLICALL_GPT_BASE`（HTTPS）和 `INTELLICALL_GPT_KEY`。
+
+**启动引擎。** 在呼叫平台仓库根目录执行。已有相邻仓库时跳过克隆。
+
+```bash
+git clone https://github.com/dongjb741280/IntelliCall-Pro.git ../IntelliCall-Pro
+cd ../IntelliCall-Pro/services/orchestrator
+uv run --locked python -m intellicall.debug_api
+```
+
+**发布并拨测。**
+
+1. 在另一终端运行 `curl -i http://127.0.0.1:8088/readyz`。等待 HTTP 200。持续返回 503 时，检查语音模型预热、媒体地址、回调地址和回调令牌。
+2. 用平台企业（ID 为 1）管理员账号打开「AI 引擎 → IntelliCall-Pro 调试」，验证对话、语音识别和合成。打开「机器人草稿」，填写名称、开场白和系统提示词，保存、试聊并点击「发布已保存草稿」。
+3. 编辑第 6 步测试号码对应的「路由子码 → 子码日程配置」。路由类型选「AI 机器人」，路由值选发布版本，「放音值 / AI 兜底组」选测试技能组，保存该行。
+4. 让测试坐席就绪，按第 6 步再次拨打 `9999`。核对开场白和问答，再说“转人工”，确认坐席接听后双方能通话。若回调持续失败，将日程改回「技能组」恢复人工接听。
 
 #### 快速排错
 
@@ -404,6 +449,7 @@ docker run -d --name voxai-admin --network host \
 
 - **voxai-admin**: 管理后台服务（端口：7100）
 - **voxai-call**: 呼叫控制服务（端口：7200）
+- **IntelliCall-Pro**（可选）提供调试、机器人会话与媒体接入，默认端口 `8088`。
 - **voxai-ivr**: IVR 引擎服务（端口：7300）
 - **录音文件服务（Nginx）**: HTTP 端口 7430，供 `voxai-call` 拉取 FreeSWITCH 本地录音
 - **freeswitch**: 呼叫引擎（端口：5060）
