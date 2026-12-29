@@ -1,6 +1,7 @@
 package com.voxai.cc.command;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +20,8 @@ public class AiSessionEventController {
     private final AiSessionHandler sessions;
 
     public AiSessionEventController(@Value("${intellicall.eventToken:}") String token,
-                                    RedisTemplate redis, AiSessionHandler sessions) {
+                                    @Qualifier("redisTemplate") RedisTemplate redis,
+                                    AiSessionHandler sessions) {
         this.token = token;
         this.redis = redis;
         this.sessions = sessions;
