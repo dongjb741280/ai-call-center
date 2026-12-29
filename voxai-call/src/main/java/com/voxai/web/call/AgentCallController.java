@@ -5,6 +5,18 @@ import com.voxai.core.po.AgentInfo;
 import com.voxai.core.po.AgentState;
 import com.voxai.core.po.CallInfo;
 import com.voxai.core.po.CommonResponse;
+import com.voxai.core.entity.VdnPhone;
+import com.voxai.core.entity.RouteGetway;
+import com.voxai.core.enums.CallType;
+import com.voxai.core.enums.Direction;
+import com.voxai.core.enums.NextType;
+import com.voxai.core.po.DeviceInfo;
+import com.voxai.core.po.NextCommand;
+import com.voxai.core.po.CompanyInfo;
+import com.voxai.core.util.SnowflakeIdWorker;
+import org.apache.commons.lang3.RandomStringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
@@ -23,6 +35,9 @@ import com.voxai.web.base.BaseController;
 @RequestMapping("/cti/call")
 public class AgentCallController extends BaseController {
     private Logger logger = LoggerFactory.getLogger(AgentCallController.class);
+
+    @Autowired
+    private SnowflakeIdWorker snowflakeIdWorker;
 
 
     /**
@@ -59,9 +74,78 @@ public class AgentCallController extends BaseController {
         if (makeCallVo.getCallType() == null) {
             return new CommonResponse(ErrorCode.CALLTYPE_ERROR);
         }
+        VdnPhone vdnPhone = cacheService.getVdnPhone(makeCallVo.getCalled());
+        if (makeCallVo.getCallType() == CallType.OUTBOUNT_CALL && vdnPhone != null
+                && agentInfo.getCompanyId() != null && agentInfo.getCompanyId().equals(vdnPhone.getCompanyId())) {
+            callVdn(agentInfo, vdnPhone);
+            logger.info("agent:{} make VDN call:{}", agentInfo.getAgentKey(), vdnPhone.getPhone());
+            return new CommonResponse();
+        }
         callCdrService.makeCall(makeCallVo, agentInfo);
         logger.info("agent:{} makecall:{}", agentInfo.getAgentKey(), makeCallVo.toString());
         return new CommonResponse();
+    }
+
+    private void callVdn(AgentInfo agent, VdnPhone vdnPhone) {
+        if (agent == null || StringUtils.isBlank(agent.getCalled()) || agent.getCompanyId() == null
+                || vdnPhone == null || StringUtils.isBlank(vdnPhone.getPhone())) {
+            throw new BusinessException(ErrorCode.CALL_NUMBER_ERROR);
+        }
+        RouteGetway route = cacheService.getRouteGetway(agent.getCompanyId(), agent.getCalled());
+        if (route == null) throw new BusinessException(ErrorCode.CALL_ROUTE_ERROR);
+        String media = fsListen.availableMedia();
+        if (StringUtils.isBlank(media)) throw new BusinessException(ErrorCode.MEDIA_NOT_AVALIABLE);
+        CompanyInfo company = cacheService.getCompany(agent.getCompanyId());
+        if (company == null) throw new BusinessException(ErrorCode.COMPANY_NOT_AVALIABLE);
+
+        Long callId = snowflakeIdWorker.nextId();
+        String deviceId = RandomStringUtils.randomNumeric(16);
+        long now = System.currentTimeMillis();
+        CallInfo call = CallInfo.CallInfoBuilder.builder().withCallId(callId)
+                .withAgentKey(agent.getAgentKey()).withAgentName(agent.getAgentName())
+                .withLoginType(agent.getLoginType()).withCompanyId(agent.getCompanyId())
+                .withGroupId(agent.getGroupId()).withCtiHost(agent.getHost())
+                .withCaller(vdnPhone.getPhone()).withCalled(vdnPhone.getPhone())
+                .withCallerDisplay(vdnPhone.getPhone()).withCalledDisplay(vdnPhone.getPhone())
+                .withDirection(Direction.OUTBOUND).withCallType(CallType.OUTBOUNT_CALL)
+                .withCallTime(now).build();
+        call.setMediaHost(media);
+        call.setCdrNotifyUrl(company.getNotifyUrl());
+        DeviceInfo device = DeviceInfo.DeviceInfoBuilder.builder().withDeviceId(deviceId)
+                .withCaller(vdnPhone.getPhone()).withCalled(agent.getCalled())
+                .withDisplay(vdnPhone.getPhone()).withCallTime(now).withCallId(callId)
+                .withCdrType(2).withDeviceType(1).withAgentKey(agent.getAgentKey()).build();
+        call.getDeviceList().add(deviceId);
+        call.getDeviceInfoMap().put(deviceId, device);
+        call.getNextCommands().add(new NextCommand(deviceId, NextType.NEXT_VDN, null));
+        call.setCalledAgentKey(null);
+        AgentState previousState = agent.getAgentState();
+        if (!cacheService.tryClaimAgentCall(agent.getAgentKey(), callId)) {
+            throw new BusinessException(ErrorCode.AGENT_CALLING);
+        }
+        try {
+            cacheService.addCallInfo(call);
+            cacheService.addDevice(deviceId, callId);
+            agent.setCallId(callId);
+            agent.setDeviceId(deviceId);
+            agent.setBeforeState(previousState);
+            agent.setBeforeTime(agent.getStateTime());
+            agent.setAgentState(AgentState.OUT_CALL);
+            agent.setStateTime(now / 1000);
+            cacheService.addAgentInfo(agent);
+            // First ring the logged-in agent endpoint. The VDN is entered from NEXT_VDN
+            // after answer, so FreeSWITCH must not resolve the VDN as a local SIP user.
+            fsListen.makeCall(media, route, vdnPhone.getPhone(), agent.getCalled(), callId, deviceId, null, null);
+        } catch (RuntimeException failure) {
+            agent.setCallId(null);
+            agent.setDeviceId(null);
+            agent.setAgentState(previousState);
+            agent.setStateTime(now / 1000);
+            cacheService.addAgentInfo(agent);
+            cacheService.removeCallInfo(callId);
+            cacheService.releaseAgentCall(agent.getAgentKey(), callId);
+            throw failure;
+        }
     }
 
     /**
