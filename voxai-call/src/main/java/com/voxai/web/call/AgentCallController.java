@@ -39,6 +39,9 @@ public class AgentCallController extends BaseController {
     @Autowired
     private SnowflakeIdWorker snowflakeIdWorker;
 
+    @Autowired
+    private com.voxai.cc.service.AgentService agentService;
+
 
     /**
      * RestTemplate restTemplate = new RestTemplate();
@@ -75,7 +78,8 @@ public class AgentCallController extends BaseController {
             return new CommonResponse(ErrorCode.CALLTYPE_ERROR);
         }
         VdnPhone vdnPhone = cacheService.getVdnPhone(makeCallVo.getCalled());
-        if (makeCallVo.getCallType() == CallType.OUTBOUNT_CALL && vdnPhone != null
+        boolean agentExtension = isAgentExtension(makeCallVo.getCalled(), agentInfo.getCompanyId());
+        if (makeCallVo.getCallType() == CallType.OUTBOUNT_CALL && !agentExtension && vdnPhone != null
                 && agentInfo.getCompanyId() != null && agentInfo.getCompanyId().equals(vdnPhone.getCompanyId())) {
             callVdn(agentInfo, vdnPhone);
             logger.info("agent:{} make VDN call:{}", agentInfo.getAgentKey(), vdnPhone.getPhone());
@@ -84,6 +88,12 @@ public class AgentCallController extends BaseController {
         callCdrService.makeCall(makeCallVo, agentInfo);
         logger.info("agent:{} makecall:{}", agentInfo.getAgentKey(), makeCallVo.toString());
         return new CommonResponse();
+    }
+
+    private boolean isAgentExtension(String called, Long companyId) {
+        if (StringUtils.isBlank(called) || companyId == null) return false;
+        com.voxai.core.entity.Agent agent = agentService.getAgentBySip(called);
+        return agent != null && companyId.equals(agent.getCompanyId());
     }
 
     private void callVdn(AgentInfo agent, VdnPhone vdnPhone) {
