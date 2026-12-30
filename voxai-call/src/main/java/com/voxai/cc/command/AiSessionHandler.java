@@ -67,7 +67,42 @@ public class AiSessionHandler {
         this.engine = new RestTemplate(factory);
     }
 
+    @Value("${intellicall.externalVdns:}")
+    private String externalVdns = "";
+
+    private boolean externalMediaConnected(CallInfo call, DeviceInfo device) {
+        if (!Objects.equals(call.getCompanyId(), platformCompanyId)
+                || StringUtils.isBlank(call.getCallerDisplay())
+                || !Arrays.asList(externalVdns.split(",")).contains(call.getCallerDisplay())) {
+            return false;
+        }
+        // The standalone orchestrator also receives CHANNEL_ANSWER, asynchronously.
+        try {
+            for (int attempt = 0; attempt < 5; attempt++) {
+                if (attempt > 0) Thread.sleep(100);
+                EslMessage status = fsListen.sendApiCommand(call.getMediaHost(), "earshot",
+                        device.getDeviceId() + " status");
+                String body = String.join("", status.getBodyLines()).trim();
+                if (body.startsWith("{") && Integer.valueOf(1).equals(
+                        com.alibaba.fastjson.JSON.parseObject(body).getInteger("ws_connected"))) {
+                    return true;
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException failure) {
+            logger.warn("Earshot status unavailable callId:{}", call.getCallId());
+        }
+        return false;
+    }
+
     public void start(CallInfo call, DeviceInfo device, String botReference, String fallbackValue) {
+        if (externalMediaConnected(call, device)) {
+            // Earshot replaces outgoing frames. A parked leg needs a playback source.
+            fsListen.playfile(call.getMediaHost(), device.getDeviceId(), "silence_stream://-1");
+            logger.info("External AI media connected callId:{}", call.getCallId());
+            return;
+        }
         if (StringUtils.isBlank(token)) {
             logger.error("AI route unavailable, engine token is not configured callId:{}", call.getCallId());
             fallback(call, device, fallbackValue);

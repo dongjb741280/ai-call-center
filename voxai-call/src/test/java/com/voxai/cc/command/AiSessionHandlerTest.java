@@ -1,6 +1,8 @@
 package com.voxai.cc.command;
 
 import com.voxai.cc.cache.CacheService;
+import com.voxai.core.esl.transport.message.EslMessage;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.voxai.cc.fs.FsListen;
 import com.voxai.core.po.CallInfo;
 import com.voxai.core.po.DeviceInfo;
@@ -98,5 +100,36 @@ class AiSessionHandlerTest {
         assertEquals(202, controller.receive("Bearer test", event).getStatusCodeValue());
         assertEquals(200, controller.receive("Bearer test", event).getStatusCodeValue());
         verify(target).handleEvent(event);
+    }
+
+    private void startExternal(String phone, String... states) {
+        ReflectionTestUtils.setField(handler, "externalVdns", "5000,9999");
+        call.setCompanyId(1L);
+        group.setCompanyId(1L);
+        call.setCallerDisplay(phone);
+        call.getProcessData().clear();
+        EslMessage response = mock(EslMessage.class);
+        java.util.Queue<String> replies = new java.util.ArrayDeque<>(java.util.Arrays.asList(states));
+        when(response.getBodyLines()).thenAnswer(invocation -> Collections.singletonList(
+                replies.size() > 1 ? replies.remove() : replies.element()));
+        when(fs.sendApiCommand("fs", "earshot", "customer status")).thenReturn(response);
+        handler.start(call, call.getDeviceInfoMap().get("customer"), "invalid", "22");
+    }
+
+    @Test void connectedMediaAvoidsQueue() {
+        startExternal("5000", "{\"ws_connected\":1}");
+        verify(fs).playfile("fs", "customer", "silence_stream://-1");
+        verifyNoInteractions(groups);
+    }
+
+    @Test void waitsForConcurrentAnswerListener() {
+        startExternal("9999", "-ERR no stream", "{\"ws_connected\":1}");
+        verifyNoInteractions(groups);
+    }
+
+    @Test void disconnectedMediaPreservesFallback() {
+        startExternal("5000", "{\"ws_connected\":0}");
+        verify(fs, never()).playfile(anyString(), anyString(), anyString());
+        verify(groups).hander(call, group, "customer");
     }
 }
