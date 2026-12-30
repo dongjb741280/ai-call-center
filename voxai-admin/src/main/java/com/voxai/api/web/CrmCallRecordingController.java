@@ -7,6 +7,7 @@ import com.voxai.core.po.CallLogPo;
 import com.voxai.core.po.CommonResponse;
 import com.voxai.core.util.CdrTimes;
 import io.minio.GetPresignedObjectUrlArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import io.minio.http.Method;
@@ -18,6 +19,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -50,6 +53,22 @@ public class CrmCallRecordingController {
             String url = minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.GET).bucket("cc-record").object(object).expiry(300).build());
             return new CommonResponse<>(url);
+        } catch (Exception error) {
+            throw unavailable();
+        }
+    }
+
+    @GetMapping(value = "/download/{callId}", produces = "audio/wav")
+    public ResponseEntity<byte[]> recordingBytes(
+            @RequestHeader(value = "X-CRM-Callback-Secret", required = false) String secret,
+            @PathVariable Long callId) {
+        if (!validSecret(secret) || callId == null || callId <= 0 || minioClient == null) throw unavailable();
+        CallLogPo call = callLogMapper.getCall(null, callId, CdrTimes.month(callId));
+        if (call == null || StringUtils.isEmpty(call.getRecord()) || !call.getRecord().startsWith(RECORD_PREFIX)) throw unavailable();
+        String object = call.getRecord().substring(RECORD_PREFIX.length());
+        if (object.isEmpty()) throw unavailable();
+        try (java.io.InputStream stream = minioClient.getObject(GetObjectArgs.builder().bucket("cc-record").object(object).build())) {
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType("audio/wav")).body(org.apache.commons.io.IOUtils.toByteArray(stream));
         } catch (Exception error) {
             throw unavailable();
         }
