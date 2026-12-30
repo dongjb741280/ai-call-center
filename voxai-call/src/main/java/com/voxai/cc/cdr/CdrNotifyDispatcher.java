@@ -21,6 +21,9 @@ public class CdrNotifyDispatcher {
     @Value("${cdr.notify.maxAttempts:10}") private int maxAttempts;
     @Value("${cdr.notify.callbackSecret:}") private String callbackSecret;
 
+    @Value("${crm.cdr.callbackUrl:http://127.0.0.1:48080/admin-api/crm/call/cdr-callback}")
+    private String crmCdrCallbackUrl;
+
     @Scheduled(fixedDelayString = "${cdr.notify.pollMillis:5000}")
     public void dispatch() {
         for (CdrNotify notify : notifications.pending(System.currentTimeMillis())) {
@@ -34,7 +37,10 @@ public class CdrNotifyDispatcher {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
                 headers.set("X-CDR-Id", String.valueOf(notify.getCallId()));
-                if (callbackSecret != null && !callbackSecret.isEmpty()) headers.set("X-CRM-Callback-Secret", callbackSecret);
+                if (callbackSecret != null && !callbackSecret.isEmpty()
+                        && crmCdrCallbackUrl != null && crmCdrCallbackUrl.equals(notify.getCdrNotifyUrl())) {
+                    headers.set("X-CRM-Callback-Secret", callbackSecret);
+                }
                 ResponseEntity<String> response = restTemplate.postForEntity(notify.getCdrNotifyUrl(),
                         new HttpEntity<>(notify.getContent(), headers), String.class);
                 if (!response.getStatusCode().is2xxSuccessful()) {

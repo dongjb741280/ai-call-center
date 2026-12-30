@@ -12,6 +12,7 @@ import com.voxai.core.enums.Direction;
 import com.voxai.core.enums.ErrorCode;
 import com.voxai.core.enums.NextType;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import com.voxai.cc.configration.HandlerType;
 import com.voxai.cc.util.RandomUtil;
 import com.voxai.cc.websocket.handler.base.WsBaseHandler;
@@ -34,6 +35,9 @@ public class WsMakeCallHandler extends WsBaseHandler<WsMakeCallEvent> {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.voxai.cc.service.InnerCallService innerCallService;
+
+    @Value("${crm.cdr.callbackUrl:http://127.0.0.1:48080/admin-api/crm/call/cdr-callback}")
+    private String crmCdrCallbackUrl;
 
     @Override
     public void handleEvent(WsMakeCallEvent event) {
@@ -195,7 +199,10 @@ public class WsMakeCallHandler extends WsBaseHandler<WsMakeCallEvent> {
         //话单推送地址
         CompanyInfo companyInfo = cacheService.getCompany(agentInfo.getCompanyId());
         callInfo.setHiddenCustomer(companyInfo.getHiddenCustomer());
-        callInfo.setCdrNotifyUrl(companyInfo.getNotifyUrl());
+        // CRM-originated calls identify their business record in followData.
+        boolean crmCall = event.getFollowData() != null
+                && event.getFollowData().containsKey("crmBizType");
+        callInfo.setCdrNotifyUrl(crmCall ? crmCdrCallbackUrl : companyInfo.getNotifyUrl());
 
         callInfo.getNextCommands().add(new NextCommand(deviceId, NextType.NEXT_CALL_OTHER, null));
         cacheService.addCallInfo(callInfo);

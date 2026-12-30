@@ -29,14 +29,25 @@ class CdrNotifyDispatcherTest {
         ReflectionTestUtils.setField(dispatcher, "notifications", mapper);
         ReflectionTestUtils.setField(dispatcher, "restTemplate", rest);
         ReflectionTestUtils.setField(dispatcher, "maxAttempts", 3);
+        ReflectionTestUtils.setField(dispatcher, "callbackSecret", "test-secret");
+        ReflectionTestUtils.setField(dispatcher, "crmCdrCallbackUrl", "http://localhost/crm");
         row = new CdrNotify(); row.setCallId(123L); row.setPushTimes(0);
         row.setContent("{\"callId\":123}"); row.setCdrNotifyUrl("http://localhost/cdr");
         when(mapper.pending(anyLong())).thenReturn(Collections.singletonList(row));
         when(mapper.claim(row)).thenReturn(1);
     }
+    @Test void sendsSecretToConfiguredCrm() {
+        row.setCdrNotifyUrl("http://localhost/crm");
+        server.expect(requestTo("http://localhost/crm"))
+                .andExpect(header("X-CRM-Callback-Secret", "test-secret"))
+                .andRespond(withSuccess());
+        dispatcher.dispatch();
+        server.verify();
+    }
     @Test void successfulPostUsesStableIdAndFinishesLease() {
         server.expect(requestTo("http://localhost/cdr")).andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-CDR-Id", "123"))
+                .andExpect(headerDoesNotExist("X-CRM-Callback-Secret"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json(row.getContent())).andRespond(withSuccess("OK", MediaType.TEXT_PLAIN));
         dispatcher.dispatch();

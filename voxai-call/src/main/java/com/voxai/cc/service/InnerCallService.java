@@ -17,6 +17,7 @@ import com.voxai.core.util.SnowflakeIdWorker;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.voxai.core.esl.transport.SendMsg;
 import com.voxai.core.constant.FsConstant;
@@ -31,6 +32,8 @@ public class InnerCallService {
     @Autowired private FsListen fsListen;
     @Autowired private WebSocketHandler webSocketHandler;
     @Autowired private SnowflakeIdWorker snowflakeIdWorker;
+    @Value("${crm.cdr.callbackUrl:http://127.0.0.1:48080/admin-api/crm/call/cdr-callback}")
+    private String crmCdrCallbackUrl;
 
     public void makeCall(MakeCallVo request, AgentInfo caller) {
         AgentInfo current = cacheService.getAgentInfo(caller.getAgentKey());
@@ -46,10 +49,11 @@ public class InnerCallService {
 
     private AgentInfo target(String called, Long companyId) {
         AgentInfo target = cacheService.getAgentInfo(called);
-        if (target == null && called != null && called.matches("[0-9]+")) {
+        if (called != null && called.matches("[0-9]+")) {
             Agent agent = agentService.getAgentBySip(called);
             if (agent != null && Objects.equals(companyId, agent.getCompanyId())) {
-                target = cacheService.getAgentInfo(agent.getAgentKey());
+                AgentInfo sipTarget = cacheService.getAgentInfo(agent.getAgentKey());
+                if (sipTarget != null) target = sipTarget;
             }
         }
         boolean needsSipPresence = target != null && (target.getAgentState() == null
@@ -130,7 +134,12 @@ public class InnerCallService {
         if (sip != null) call.setMediaHost(sip.getRemoteAddress());
         CompanyInfo company = cacheService.getCompany(caller.getCompanyId());
         call.setHiddenCustomer(0); // Internal identities are not customer numbers.
-        if (company != null) call.setCdrNotifyUrl(company.getNotifyUrl());
+        // CRM calls carry business context in followData. Route their CDR to CRM
+        // instead of the company's legacy push endpoint.
+        boolean crmCall = request.getFollowData() != null
+                && request.getFollowData().containsKey("crmBizType");
+        if (crmCall) call.setCdrNotifyUrl(crmCdrCallbackUrl);
+        else if (company != null) call.setCdrNotifyUrl(company.getNotifyUrl());
         DeviceInfo device = DeviceInfo.DeviceInfoBuilder.builder().withCallId(callId).withDeviceId(deviceId)
                 .withCaller(callerNumber).withCalled(callerNumber).withDisplay(callerNumber).withAgentKey(caller.getAgentKey())
                 .withCallTime(call.getCallTime()).withDeviceType(1).withCdrType(3).build();

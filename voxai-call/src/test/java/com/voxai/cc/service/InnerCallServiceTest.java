@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Collections;
+import java.util.HashMap;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -40,6 +41,7 @@ class InnerCallServiceTest {
         ReflectionTestUtils.setField(service,"fsListen",fs);
         ReflectionTestUtils.setField(service,"webSocketHandler",mock(WebSocketHandler.class));
         ReflectionTestUtils.setField(service,"snowflakeIdWorker",new SnowflakeIdWorker(0,0));
+        ReflectionTestUtils.setField(service,"crmCdrCallbackUrl","http://127.0.0.1:48080/admin-api/crm/call/cdr-callback");
         when(cache.getAgentInfo(caller.getAgentKey())).thenReturn(caller);
         when(cache.getAgentInfo(callee.getAgentKey())).thenReturn(callee);
         when(cache.tryClaimAgentCall(anyString(), anyLong())).thenReturn(true);
@@ -64,10 +66,25 @@ class InnerCallServiceTest {
         assertEquals(3,call.getDeviceInfoMap().values().iterator().next().getCdrType());
         verify(fs).makeCall(eq(gateway), eq("1001"), eq("1001"), eq(call.getCallId()), anyString(), isNull(), isNull());
     }
+    @Test void crmInnerCallUsesCrmCdrCallback() {
+        request.setFollowData(new HashMap<>());
+        request.getFollowData().put("crmBizType", 2);
+        service.makeCall(request, caller);
+        assertEquals("http://127.0.0.1:48080/admin-api/crm/call/cdr-callback", call().getCdrNotifyUrl());
+    }
     @Test void resolvesSipNumberToSameTenantAgent() {
         request.setCalled("1002"); Agent row = new Agent(); row.setAgentKey("agent1002"); row.setCompanyId(1L);
         when(agents.getAgentBySip("1002")).thenReturn(row);
         service.makeCall(request,caller); assertEquals("agent1002",call().getCalledAgentKey());
+    }
+    @Test void sipNumberResolutionTakesPrecedenceOverAgentKeyCollision() {
+        request.setCalled("1002"); Agent row = new Agent(); row.setAgentKey("agent1002"); row.setCompanyId(1L);
+        AgentInfo unrelatedKeyMatch = agent("1002", "1999");
+        when(cache.getAgentInfo("1002")).thenReturn(unrelatedKeyMatch);
+        when(agents.getAgentBySip("1002")).thenReturn(row);
+        service.makeCall(request,caller);
+        assertEquals("agent1002", call().getCalledAgentKey());
+        verify(cache).tryClaimAgentCall(eq("agent1002"), anyLong());
     }
     @Test void offlineTargetIsRejectedBeforeReservingOrDialing() {
         callee.setLogoutTime(1L);
