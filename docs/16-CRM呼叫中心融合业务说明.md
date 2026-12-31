@@ -157,7 +157,7 @@ CDR 写入 `crm_call_record` 时自动创建待回访状态。优先使用拨号
 
 1. 通过共享密钥调用呼叫中心的 WAV 下载接口，读取 MinIO 中的录音内容。CRM 不把预签名 URL 交给 FunASR，因此 MinIO 外部地址变化不会影响分析。
 2. 将 WAV 解码为 16 kHz、单声道、16 bit PCM，再转换为 little-endian float32 原始采样，POST 到 FunASR 的 `/transcribe` 接口。默认地址为 `http://127.0.0.1:8001/transcribe`。
-3. 将转写文本分段发送到 IntelliCall-Pro 的 `/v1/chat` 接口。每段最多 500 个字符，使用 IntelliCall-Pro 的 `INTELLICALL_TOKEN` 和其自身配置的 LLM provider/model 生成中文客户需求、关键事项和后续行动摘要。
+3. 将转写文本分段发送到 IntelliCall-Pro 的 `/v1/chat` 接口。每段最多 500 个字符，使用 IntelliCall-Pro 的执行令牌调用 `/v1/chat`，并把平台 AI 引擎页面 `aiParams` 中的 provider、model、baseUrl 和 apiKey 作为 `modelConfig` 随请求传入。模型选择和模型凭据由页面配置决定，IntelliCall-Pro 不承担业务模型配置。
 4. 先保存已完成的转写，再保存摘要。摘要服务不可用时，转写结果仍保留，记录状态为 `transcriptStatus=completed`、`summaryStatus=failed`，便于恢复服务后重试摘要。
 
 CRM 后端配置示例：
@@ -170,7 +170,7 @@ yudao:
     intellicall-token: ${INTELLICALL_TOKEN:}
 ```
 
-IntelliCall-Pro 的运行配置位于其编排服务 `.env` 文件，至少需要配置 `INTELLICALL_TOKEN`、`INTELLICALL_LLM_PROVIDER`、`INTELLICALL_LLM_MODEL` 及对应模型凭据。CRM 与 IntelliCall-Pro 之间只传输转写文本，CRM 不读取或上传模型密钥。
+IntelliCall-Pro 的 `.env` 仅配置执行服务令牌、监听地址和运行依赖。业务模型配置保存在平台 AI 引擎页面的 `aiParams`，调用 `/v1/chat` 时以 `modelConfig` 传入。生产环境应通过 HTTPS 传输请求，并限制执行令牌和模型密钥的访问范围。
 
 处理状态使用 `pending/processing/completed/failed`。数据库字段由 `sql/mysql/migration_20261216_crm_call_advanced.sql` 提供。验证链路时，需要先启动 FunASR 服务，再启动 IntelliCall-Pro 编排服务，最后重启 CRM 服务使配置生效。
 
