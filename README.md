@@ -20,8 +20,8 @@ Official site: <https://dongjb741280.github.io/ai-call-center/>
 
 Built on FreeSWITCH and Spring Cloud, this multi-tenant call center integrates **CRM** and the **IntelliCall-Pro AI engine**. It supports inbound and outbound calls, agent and skill group management, intelligent routing, and call reporting.
 
-- [CRM integration](docs/16-CRM呼叫中心融合业务说明.md) lets agents dial directly from customer, contact, or lead records, review call details and recordings, and schedule follow-ups.
-- [IntelliCall-Pro](https://github.com/dongjb741280/IntelliCall-Pro) runs as a separate service for speech recognition, LLM conversations, and speech synthesis. Administrators publish bot versions and configure schedules and fallback skill groups in the call center. The platform routes callers to the designated group when they request an agent or the engine is unavailable.
+- [CRM integration](docs/16-CRM呼叫中心融合业务说明.md) lets agents dial directly from customer, contact, or lead records, review call details and recordings, schedule follow-ups, and generate call transcripts and summaries.
+- [IntelliCall-Pro](https://github.com/dongjb741280/IntelliCall-Pro) runs as a separate service for speech recognition, LLM conversations, and speech synthesis. CRM call analysis uses local FunASR for WAV transcription and IntelliCall-Pro `/v1/chat` for Chinese summaries. Administrators publish bot versions and configure schedules and fallback skill groups in the call center. The platform routes callers to the designated group when they request an agent or the engine is unavailable.
 
 To get started with AI, verify inbound agent calls first, then follow step 7 in Getting Started. See the [operator guide (Chinese)](docs/17-AI引擎与机器人接听.md).
 

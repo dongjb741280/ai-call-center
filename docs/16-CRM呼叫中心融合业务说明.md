@@ -153,26 +153,25 @@ CDR 写入 `crm_call_record` 时自动创建待回访状态。优先使用拨号
 
 ### 11.3 AI 转写与摘要
 
-CRM 通过可配置 HTTP 适配器调用录音分析服务。用户在有录音的话单上点击“生成”，CRM 先取得 5 分钟有效的录音预签名 URL，再调用 `CRM_CALL_AI_ANALYSIS_URL`：
+用户在 CRM 通话记录中点击“生成”后，CRM 服务端按以下顺序处理：
 
-```json
-{
-  "callId": "5144048647797230",
-  "recordingUrl": "https://minio.example/presigned...",
-  "language": "zh-CN",
-  "summary": true
-}
+1. 通过共享密钥调用呼叫中心的 WAV 下载接口，读取 MinIO 中的录音内容。CRM 不把预签名 URL 交给 FunASR，因此 MinIO 外部地址变化不会影响分析。
+2. 将 WAV 解码为 16 kHz、单声道、16 bit PCM，再转换为 little-endian float32 原始采样，POST 到 FunASR 的 `/transcribe` 接口。默认地址为 `http://127.0.0.1:8001/transcribe`。
+3. 将转写文本分段发送到 IntelliCall-Pro 的 `/v1/chat` 接口。每段最多 500 个字符，使用 IntelliCall-Pro 的 `INTELLICALL_TOKEN` 和其自身配置的 LLM provider/model 生成中文客户需求、关键事项和后续行动摘要。
+4. 先保存已完成的转写，再保存摘要。摘要服务不可用时，转写结果仍保留，记录状态为 `transcriptStatus=completed`、`summaryStatus=failed`，便于恢复服务后重试摘要。
+
+CRM 后端配置示例：
+
+```yaml
+yudao:
+  crm-call:
+    asr-url: ${CRM_CALL_ASR_URL:http://127.0.0.1:8001/transcribe}
+    intellicall-url: ${INTELLICALL_URL:http://127.0.0.1:8088}
+    intellicall-token: ${INTELLICALL_TOKEN:}
 ```
 
-分析服务响应可直接返回字段，或包在 `data` 中：
+IntelliCall-Pro 的运行配置位于其编排服务 `.env` 文件，至少需要配置 `INTELLICALL_TOKEN`、`INTELLICALL_LLM_PROVIDER`、`INTELLICALL_LLM_MODEL` 及对应模型凭据。CRM 与 IntelliCall-Pro 之间只传输转写文本，CRM 不读取或上传模型密钥。
 
-```json
-{
-  "data": {
-    "transcript": "坐席：您好……\n客户：……",
-    "summary": "客户确认下周回访，关注价格和交付周期。"
-  }
-}
-```
+处理状态使用 `pending/processing/completed/failed`。数据库字段由 `sql/mysql/migration_20261216_crm_call_advanced.sql` 提供。验证链路时，需要先启动 FunASR 服务，再启动 IntelliCall-Pro 编排服务，最后重启 CRM 服务使配置生效。
 
-如配置 `CRM_CALL_AI_API_KEY`，CRM 使用 Bearer Token 调用。处理状态保存为 `pending/processing/completed/failed`，失败后可从页面重新生成。未配置分析地址时，正常通话、话单和录音播放不受影响，生成操作会明确提示缺少配置。
+旧的 `CRM_CALL_AI_ANALYSIS_URL` 兼容已有外部分析适配器。未配置该地址时使用上述 FunASR + IntelliCall-Pro 流程。
