@@ -3,6 +3,8 @@ package com.voxai.api.web;
 import com.voxai.api.exception.BusinessException;
 import com.voxai.core.enums.ErrorCode;
 import com.voxai.core.mapper.CallLogMapper;
+import com.voxai.core.mapper.AiEngineMapper;
+import com.voxai.core.entity.AiEngine;
 import com.voxai.core.po.CallLogPo;
 import com.voxai.core.po.CommonResponse;
 import com.voxai.core.util.CdrTimes;
@@ -32,6 +34,7 @@ public class CrmCallRecordingController {
     private static final String RECORD_PREFIX = "/cc-record/";
 
     @Autowired private CallLogMapper callLogMapper;
+    @Autowired private AiEngineMapper aiEngineMapper;
     @Autowired(required = false) private MinioClient minioClient;
     @Value("${cdr.notify.callbackSecret:}") private String callbackSecret;
 
@@ -72,6 +75,16 @@ public class CrmCallRecordingController {
         } catch (Exception error) {
             throw unavailable();
         }
+    }
+
+    @GetMapping("/engine/{id}")
+    public CommonResponse<AiEngine> engine(
+            @RequestHeader(value = "X-CRM-Callback-Secret", required = false) String secret,
+            @PathVariable Long id) {
+        if (!validSecret(secret) || id == null || id <= 0) throw unavailable();
+        AiEngine engine = aiEngineMapper.selectByPrimaryKey(id);
+        if (engine == null || !Integer.valueOf(1).equals(engine.getStatus())) throw unavailable();
+        return new CommonResponse<>(engine);
     }
 
     private boolean validSecret(String supplied) {

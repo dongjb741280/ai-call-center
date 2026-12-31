@@ -175,3 +175,6 @@ IntelliCall-Pro 的 `.env` 仅配置执行服务令牌、监听地址和运行�
 处理状态使用 `pending/processing/completed/failed`。数据库字段由 `sql/mysql/migration_20261216_crm_call_advanced.sql` 提供。验证链路时，需要先启动 FunASR 服务，再启动 IntelliCall-Pro 编排服务，最后重启 CRM 服务使配置生效。
 
 旧的 `CRM_CALL_AI_ANALYSIS_URL` 兼容已有外部分析适配器。未配置该地址时使用上述 FunASR + IntelliCall-Pro 流程。
+
+
+CRM 需要配置 `CRM_CALL_AI_ENGINE_ID` 指向呼叫中心 AI 引擎页面中的启用记录。CRM 会通过内部鉴权接口读取该记录的 `aiParams`，并将其作为 IntelliCall-Pro 的 `modelConfig`。
