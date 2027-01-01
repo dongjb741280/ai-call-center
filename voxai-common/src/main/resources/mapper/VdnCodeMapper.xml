@@ -33,7 +33,7 @@
         values (#{id,jdbcType=BIGINT}, #{cts,jdbcType=BIGINT}, #{uts,jdbcType=BIGINT}, #{companyId,jdbcType=BIGINT},
                 #{name,jdbcType=VARCHAR}, #{status,jdbcType=INTEGER})
     </insert>
-    <insert id="insertSelective" parameterType="com.voxai.core.entity.VdnCode">
+    <insert id="insertSelective" useGeneratedKeys="true" keyProperty="id" parameterType="com.voxai.core.entity.VdnCode">
         insert into cc_vdn_code
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="id != null">
